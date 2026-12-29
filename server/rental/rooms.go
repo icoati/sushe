@@ -33,6 +33,23 @@ type roomView struct {
 	Billing        billingView   `json:"billing"`
 	// PhotoCount 房源照片张数（列表页显示入口，详情弹窗里再按房间取全量）。
 	PhotoCount int64 `gorm:"-" json:"photo_count"`
+
+	// ---- 宿舍管理视图字段（2026-12-29）----
+	// 由 fillDormRoomMetrics 批量填充，不落库：
+	//   ResidentCount  在住人数 = 在租租户 + 在住住户成员
+	//   OccupiedBeds  已占用床位数（按绑定床位的在租人员去重）
+	//   VacantBeds    空置床位数 = 床位容量 − 已占用
+	//   MonthlyRent   该房月租金（优先合同租金，其次房间默认租金）
+	//   PerCapitaCost 人均成本 = 月成本 ÷ 在住人数（口径同公司 Excel 台账）
+	//   LeaseNo/LeaseEndDate/DaysToLeaseEnd  绑定的合同与到期信息
+	ResidentCount  int     `gorm:"-" json:"resident_count"`
+	OccupiedBeds   int     `gorm:"-" json:"occupied_beds"`
+	VacantBeds     int     `gorm:"-" json:"vacant_beds"`
+	MonthlyRent    float64 `gorm:"-" json:"monthly_rent"`
+	PerCapitaCost  float64 `gorm:"-" json:"per_capita_cost"`
+	LeaseNo        string  `gorm:"-" json:"lease_no"`
+	LeaseEndDate   string  `gorm:"-" json:"lease_end_date"`
+	DaysToLeaseEnd int     `gorm:"-" json:"days_to_lease_end"`
 }
 
 // billingView 是房间生效计费设置的出参形态。两个"该方式下的金额"都给出，
@@ -98,6 +115,19 @@ type roomRequest struct {
 	// 介绍费（见 referral.go）：由 normalizeReferral 按平台策略归一化后落库
 	ReferralMode  string  `json:"referral_mode"`
 	ReferralValue float64 `json:"referral_value"`
+	// ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
+	// 对应公司原 Excel 台账的「区域 / 项目名称 / 男女宿舍 / 几居室 /
+	// 距项目距离 / 通勤时间 / 合计床位」等列，全部选填。
+	Region            string  `json:"region"`
+	Project           string  `json:"project"`
+	GenderRestriction string  `json:"gender_restriction"`
+	RoomType          string  `json:"room_type"`
+	Layout            string  `json:"layout"`
+	DistanceKM        float64 `json:"distance_km"`
+	CommuteMinutes    int     `json:"commute_minutes"`
+	CommuteNote       string  `json:"commute_note"`
+	BedCapacity       int     `json:"bed_capacity"`
+	LeaseID           uint    `json:"lease_id"`
 }
 
 // BeforeCreate 保证所有新建路径（API、导入、申请审核自动建房等）默认使用小区形态。
@@ -238,6 +268,7 @@ func handleRoomList(db *gorm.DB) gin.HandlerFunc {
 
 		items := buildRoomViews(db, rooms)
 		fillRoomPhotoCounts(db, c, items)
+		fillDormRoomMetrics(db, c, items)
 		response.SuccessPage(c, items, total, page, pageSize)
 	}
 }
@@ -299,11 +330,15 @@ func handleRoomCreate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "请指定要操作的台账（ledger_id）")
 			return
 		}
-
+		// 宿舍扩展：绑定的租赁合同必须存在于同一台账（2026-12-29）。
+		if msg := checkRoomLeaseBinding(db, writeLedger, req.LeaseID); msg != "" {
+			response.ErrorBadRequest(c, msg)
+			return
+		}
+		var dup int64
 		// 共享后 (小区, 房号) 在同一台账内唯一，先查重再落库（唯一索引由迁移
 		// 管理，不能只依赖约束报错）。查重必须限定本次写入的台账：别的台账
 		// 有同名房号不该挡住建档。
-		var dup int64
 		// 2026-12-02（issue #7）：唯一键含楼栋/单元，同小区不同楼可同房号。
 		db.Model(&Room{}).Where("community = ? AND building = ? AND unit = ? AND room_no = ? AND org_id = ?",
 			strings.TrimSpace(req.Community), strings.TrimSpace(req.Building), strings.TrimSpace(req.Unit), req.RoomNo, writeLedger).Count(&dup)
@@ -362,6 +397,11 @@ func handleRoomUpdate(db *gorm.DB) gin.HandlerFunc {
 			}
 		}
 		if msg := validateRoomRequest(&req); msg != "" {
+			response.ErrorBadRequest(c, msg)
+			return
+		}
+		// 宿舍扩展：绑定的租赁合同必须存在且同台账（2026-12-29）。
+		if msg := checkRoomLeaseBinding(db, room.LedgerID, req.LeaseID); msg != "" {
 			response.ErrorBadRequest(c, msg)
 			return
 		}
@@ -715,6 +755,22 @@ func validateRoomRequest(req *roomRequest) string {
 	if req.AreaSize < 0 || req.AreaSize > maxRoomAreaSize {
 		return "建筑面积必须在 0~100000 ㎡ 之间（0 表示未填）"
 	}
+	// 宿舍管理扩展（2026-12-29）：距离、通勤时间、床位容量都不得为负；
+	// 性别限制只收「男/女/混住」三档，避免把原表里混着房号的自由文本塞进来。
+	if req.DistanceKM < 0 {
+		return "距项目距离不能为负数"
+	}
+	if req.CommuteMinutes < 0 {
+		return "通勤时间不能为负数"
+	}
+	if req.BedCapacity < 0 {
+		return "床位数量不能为负数"
+	}
+	switch strings.TrimSpace(req.GenderRestriction) {
+	case "", dormGenderMale, dormGenderFemale, dormGenderMixed:
+	default:
+		return "性别限制只能是 男 / 女 / 混住"
+	}
 	// 房东姓名与电话都是选填，但填了就要像样：姓名不超 30 字、电话走与登记链接
 	// 同一套宽松规则（允许座机与分隔符），避免存进打不通的号码。
 	if len([]rune(strings.TrimSpace(req.LandlordName))) > 30 {
@@ -755,6 +811,17 @@ func applyRoomRequest(room *Room, req *roomRequest) {
 	room.LandlordName = strings.TrimSpace(req.LandlordName)
 	room.LandlordPhone = strings.TrimSpace(req.LandlordPhone)
 	room.Notes = req.Notes
+	// 宿舍管理扩展（2026-12-29）：区域/项目/房型/床位容量等原样落库。
+	room.Region = strings.TrimSpace(req.Region)
+	room.Project = strings.TrimSpace(req.Project)
+	room.GenderRestriction = strings.TrimSpace(req.GenderRestriction)
+	room.RoomType = strings.TrimSpace(req.RoomType)
+	room.Layout = strings.TrimSpace(req.Layout)
+	room.DistanceKM = req.DistanceKM
+	room.CommuteMinutes = req.CommuteMinutes
+	room.CommuteNote = strings.TrimSpace(req.CommuteNote)
+	room.BedCapacity = req.BedCapacity
+	room.LeaseID = req.LeaseID
 	// 房源上的水费/缴费字段是 0.2.2 及以前的遗留列，此处刻意不动：
 	// 编辑房源不会覆盖或清掉老数据，迁移已把有效值搬到租户上。
 }

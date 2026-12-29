@@ -62,6 +62,16 @@ type tenantRequest struct {
 	PayDay       *int     `json:"pay_day"`
 	RemindDays   *int     `json:"remind_days"`
 	ExcludedFees []string `json:"excluded_fees"`
+	// ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
+	// 工号/部门/岗位与入住退宿日期：原 Excel 台账只有姓名，这些信息要靠
+	// 宿管自己记；补进档案后才能按部门汇总、按工号对账。
+	// BedID 是占用的床位（dorm.go 的 Bed）；一人一床，床位满了就换一个。
+	EmployeeNo   string `json:"employee_no"`
+	Department   string `json:"department"`
+	JobTitle     string `json:"job_title"`
+	CheckInDate  string `json:"check_in_date"`
+	CheckOutDate string `json:"check_out_date"`
+	BedID        uint   `json:"bed_id"`
 	// 租户级计费覆盖：字段没传 = 保留原值；JSON null = 清除覆盖；数字 0 = 明确免费。
 	// 普通 *float64 无法区分 omitted 与 null，因此用带 Set 标记的可空数字类型。
 	RentOverride            nullableFloat64 `json:"rent_override"`
@@ -141,6 +151,9 @@ type tenantRow struct {
 	// DepositPhotosCount 该租户名下「押金单」附件的张数。押金单是实物凭证，
 	// 列表与房源详情据此显示押金单入口（标签约定见 attachments.go）。
 	DepositPhotosCount int64 `gorm:"-" json:"deposit_photos_count"`
+	// BedNo 住户占用的床位编号（宿舍台账口径）。列表「床位」列直接显示，
+	// 免得宿管为了确认「这人睡哪张床」再点进详情。
+	BedNo string `gorm:"-" json:"bed_no"`
 }
 
 func setupTenantRoutes(api *gin.RouterGroup, db *gorm.DB) {
@@ -329,6 +342,21 @@ func handleTenantList(db *gorm.DB) gin.HandlerFunc {
 				checkoutSettlementIDs[settlement.TenantID] = settlement.ID
 			}
 		}
+		// 床位编号批量补齐：住户可能绑了床位，列表直接显示床位号。
+		bedNos := map[uint]string{}
+		bedIDs := make([]uint, 0, len(rows))
+		for _, r := range rows {
+			if r.BedID > 0 {
+				bedIDs = append(bedIDs, r.BedID)
+			}
+		}
+		if len(bedIDs) > 0 {
+			beds := make([]Bed, 0, len(bedIDs))
+			db.Select("id, bed_no").Where("id IN ?", bedIDs).Find(&beds)
+			for _, b := range beds {
+				bedNos[b.ID] = b.BedNo
+			}
+		}
 		for i := range rows {
 			rows[i].RoomNo = roomNos[rows[i].RoomID]
 			rows[i].RoomLabel = roomLabels[rows[i].RoomID]
@@ -342,6 +370,7 @@ func handleTenantList(db *gorm.DB) gin.HandlerFunc {
 			rows[i].MembersCount = memberCounts[rows[i].ID]
 			rows[i].DepositPhotosCount = depositPhotoCounts[rows[i].ID]
 			rows[i].CheckoutSettlementID = checkoutSettlementIDs[rows[i].ID]
+			rows[i].BedNo = bedNos[rows[i].BedID]
 		}
 		response.SuccessPage(c, rows, total, page, pageSize)
 	}
@@ -391,6 +420,11 @@ func handleTenantCreate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, msg)
 			return
 		}
+		// 宿舍扩展字段校验（工号/部门/入住日期/占用床位，2026-12-29）。
+		if msg := validateTenantDormFields(db, room.ID, room.LedgerID, &req); msg != "" {
+			response.ErrorBadRequest(c, msg)
+			return
+		}
 
 		tenant := Tenant{
 			// UserID 录入人戳，仅溯源；数据归属看 LedgerID。
@@ -415,6 +449,7 @@ func handleTenantCreate(db *gorm.DB) gin.HandlerFunc {
 			Active:           true,
 			Notes:            req.Notes,
 		}
+		applyTenantDormFields(&tenant, &req)
 		applyTenantBilling(&tenant, &req)
 		tenant.ExcludedFees = normalizeExcludedFeeKeys(req.ExcludedFees)
 		tenant.Tags = normalizeTags(req.Tags)
@@ -511,6 +546,11 @@ func handleTenantUpdate(db *gorm.DB) gin.HandlerFunc {
 		if !validateTenantBillingRequest(c, &req) {
 			return
 		}
+		// 宿舍扩展字段校验（工号/部门/入住日期/占用床位，2026-12-29）。
+		if msg := validateTenantDormFields(db, room.ID, room.LedgerID, &req); msg != "" {
+			response.ErrorBadRequest(c, msg)
+			return
+		}
 
 		tenant.RoomID = req.RoomID
 		tenant.Name = req.Name
@@ -527,6 +567,7 @@ func handleTenantUpdate(db *gorm.DB) gin.HandlerFunc {
 		tenant.InitElec = req.InitElec
 		tenant.InitGas = req.InitGas
 		tenant.Notes = req.Notes
+		applyTenantDormFields(tenant, &req)
 		applyTenantBilling(tenant, &req)
 		tenant.ExcludedFees = normalizeExcludedFeeKeys(req.ExcludedFees)
 		tenant.Tags = normalizeTags(req.Tags)

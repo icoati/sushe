@@ -184,6 +184,14 @@ var fullBackupTableRequirements = []fullBackupTableRequirement{
 	{name: "rental_custom_meter_readings", minVersion: "0.8.1"},
 	{name: "rental_custom_meter_allocations", minVersion: "0.8.1"},
 	{name: "rental_custom_meter_shares", minVersion: "0.8.1"},
+	// 宿舍管理域（2026-12-29 公司宿舍台账改造）：租赁合同 / 床位 / 费用项。
+	// 三张表与 rooms/tenants 同属住宿主数据，必须进备份，否则恢复后
+	// 合同批次、床位分配与费用承担方全部丢失。
+	// minVersion 与打包版本一致（0.18.2）：版本比较是「≥ 引入版本才要求该表」，
+	// 写高了会让 0.18.2 的正式包反而把这三张表排除在备份之外。
+	{name: "leases", minVersion: "0.18.2"},
+	{name: "beds", minVersion: "0.18.2"},
+	{name: "cost_items", minVersion: "0.18.2"},
 }
 
 // fullBackupRequiredTables 保留当前版本的完整核心表集合，供测试与审计核对。

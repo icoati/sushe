@@ -163,6 +163,30 @@ type Room struct {
 	// 生效优先级（开票快照写入时）：租户单独设置 > 房源设置 > 用户全局；
 	// 修改房源设置不会改动用户全局，也不会改动已有账单的快照。
 	ReceiptSettings *ReceiptSettings `gorm:"serializer:json" json:"receipt_settings"`
+
+	// ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
+	//
+	// 这组字段对应公司原 Excel 台账里的几列，全部选填，缺省不影响原有行为：
+	//   Region 区域（大区/片区，原表「区域」列）
+	//   Project 项目名称（原表「项目名称」列）
+	//   GenderRestriction 男/女/混住（原表「男/女宿舍」列，混在一列里的房号
+	//     与个人宿舍描述由前端拆到 RoomNo 与 RoomType）
+	//   RoomType 房间类型：员工宿舍/个人宿舍/管理层宿舍
+	//   Layout 几居室（原表「几居室」列）
+	//   DistanceKM 距项目距离（km，原表「距项目距离」列，文本 → 数值）
+	//   CommuteMinutes / CommuteNote 通勤时间与方式说明
+	//   BedCapacity 床位容量（原表「合计床位」列）
+	//   LeaseID 绑定的租赁合同（见 dorm.go 的 Lease，一份合同可含多间房）
+	Region            string  `gorm:"size:64;index" json:"region"`
+	Project           string  `gorm:"size:128;index" json:"project"`
+	GenderRestriction string  `gorm:"size:16" json:"gender_restriction"`
+	RoomType          string  `gorm:"size:32" json:"room_type"`
+	Layout            string  `gorm:"size:64" json:"layout"`
+	DistanceKM        float64 `gorm:"default:0" json:"distance_km"`
+	CommuteMinutes    int     `gorm:"default:0" json:"commute_minutes"`
+	CommuteNote       string  `gorm:"size:128" json:"commute_note"`
+	BedCapacity       int     `gorm:"default:0" json:"bed_capacity"`
+	LeaseID           uint    `gorm:"index;default:0" json:"lease_id"`
 }
 
 // Tenant 租户。宿舍场景同一房间可登记多名在租租户；
@@ -268,6 +292,22 @@ type Tenant struct {
 	Notes           string           `json:"notes"`
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
+
+	// ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
+	//
+	// 公司台账里「住户」一列只有姓名，但管理上还需要工号、部门、岗位与
+	// 入住/退宿日期（原表把这些全靠人记）。全部选填，不影响原有行为：
+	//   EmployeeNo 工号
+	//   Department 部门/班组/车间
+	//   JobTitle 岗位
+	//   CheckInDate / CheckOutDate 入住、退宿日期（YYYY-MM-DD）
+	//   BedID 占用的床位（见 dorm.go 的 Bed；0 = 未分配）
+	EmployeeNo  string `gorm:"size:64" json:"employee_no"`
+	Department  string `gorm:"size:128" json:"department"`
+	JobTitle    string `gorm:"size:64" json:"job_title"`
+	CheckInDate string `gorm:"size:16" json:"check_in_date"`
+	CheckOutDate string `gorm:"size:16" json:"check_out_date"`
+	BedID       uint   `gorm:"index;default:0" json:"bed_id"`
 }
 
 // Bill 月度账单（核心实体）。租户名、单价在开票时快照到行内，
@@ -457,6 +497,10 @@ type Bill struct {
 
 func init() {
 	database.RegisterModels(&Room{}, &Tenant{}, &Bill{}, &BusinessConfig{})
+	// 宿舍管理域（2026-12-29 公司宿舍台账改造）：租赁合同（房间之上的批次层）、
+	// 床位与结构化费用项。三张都是**新增表**，AutoMigrate 直接建出来，
+	// 不影响存量数据；房间/租户上的新列也由 AutoMigrate 加列。
+	database.RegisterModels(&Lease{}, &Bed{}, &CostItem{})
 
 	// 首次启动的站点标题种子：让实例开箱显示"租房管理"而非框架默认标题。
 	// 只在 system_configs 中没有 site_title 记录时写入，不覆盖用户已改的标题。
@@ -500,6 +544,47 @@ func init() {
 				return db.Model(&database.SystemConfig{}).
 					Where("id = ?", cfg.ID).
 					Update("value", "租房管理").Error
+			}
+			return nil
+		},
+	})
+
+	// 0.18.3：站名与描述改为宿舍口径（2026-12-29 公司宿舍台账改造）。
+	// 只在值仍是上游默认文案时改写；管理员自己改过的一律保留。
+	//
+	// 注意：这个升级的版本号必须 ≤ 打包时的 version.Version，否则
+	// RunUpgrades 的版本比较会把它整体跳过（dev 版更是一次都不跑），
+	// 存量实例的站名就会一直停在「租房管理」。
+	database.Upgrades = append(database.Upgrades, database.Upgrade{
+		Version: "0.18.2",
+		Name:    "rental_site_title_to_dorm",
+		Upgrade: func(db *gorm.DB) error {
+			const legacyDesc = "面向房东、公寓与宿舍管理者的租房管理：房源与租户登记、抄表出账、收款与欠缴跟踪，数据按台账隔离"
+			const newDesc = "面向公司宿舍管理的住宿台账：整租合同、房源与床位、住宿员工登记与月度人均成本核算，数据按台账隔离"
+			var cfg database.SystemConfig
+			err := db.Where("user_id = ? AND `key` = ?", 0, "site_title").First(&cfg).Error
+			switch {
+			case errors.Is(err, gorm.ErrRecordNotFound):
+				if err := db.Create(&database.SystemConfig{Key: "site_title", Value: "宿舍管理", Public: true}).Error; err != nil {
+					return err
+				}
+			case err != nil:
+				return err
+			case cfg.Value == "租房管理":
+				if err := db.Model(&database.SystemConfig{}).Where("id = ?", cfg.ID).Update("value", "宿舍管理").Error; err != nil {
+					return err
+				}
+			}
+			var desc database.SystemConfig
+			err = db.Where("user_id = ? AND `key` = ?", 0, "site_description").First(&desc).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return db.Create(&database.SystemConfig{Key: "site_description", Value: newDesc, Public: true}).Error
+			}
+			if err != nil {
+				return err
+			}
+			if desc.Value == legacyDesc {
+				return db.Model(&database.SystemConfig{}).Where("id = ?", desc.ID).Update("value", newDesc).Error
 			}
 			return nil
 		},
@@ -910,6 +995,8 @@ func setupRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	setupRoomMoveRoutes(scoped, db)
 	setupRoomPhotoRoutes(scoped, db)
 	setupRoomApplicationRoutes(scoped, db)
+	// 宿舍管理域：租赁合同 / 床位 / 费用项 / 宿舍汇总（见 dorm.go）。
+	setupDormRoutes(scoped, db)
 	setupTenantRoutes(scoped, db)
 	setupTenantMemberRoutes(scoped, db)
 	setupLandlordApplyRoutes(scoped, db)

@@ -6,9 +6,9 @@
       <div class="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-white/10 blur-2xl"></div>
       <div class="absolute -bottom-20 -left-10 w-56 h-56 rounded-full bg-black/10 blur-2xl"></div>
       <div class="relative">
-        <p class="text-white/80 text-xs sm:text-sm font-medium">{{ greeting }}，{{ authStore.user?.username || '房东' }} 👋</p>
-        <h1 class="text-lg sm:text-3xl font-extrabold text-white mt-0.5 sm:mt-2">租房管理</h1>
-        <p class="hidden sm:block text-white/80 mt-3 max-w-xl">房源、租户与月度抄表账单一站式管理，费用自动计算，欠缴一目了然。</p>
+        <p class="text-white/80 text-xs sm:text-sm font-medium">{{ greeting }}，{{ authStore.user?.username || '宿管' }} 👋</p>
+        <h1 class="text-lg sm:text-3xl font-extrabold text-white mt-0.5 sm:mt-2">宿舍管理</h1>
+        <p class="hidden sm:block text-white/80 mt-3 max-w-xl">宿舍房源、住宿员工与月度成本一站式管理，床位与人均成本一目了然。</p>
         <div class="flex flex-wrap gap-2 sm:gap-3 mt-2.5 sm:mt-6">
           <RouterLink to="/admin/bills" class="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-white text-brand-700 text-sm font-semibold hover:bg-white/90 active:scale-[0.98] transition-all">
             去抄表记账

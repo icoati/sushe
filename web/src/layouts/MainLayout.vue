@@ -495,8 +495,8 @@ const mainNavIcons = {
 
 const mobileNav = [
   { to: '/admin', label: '总览', module: 'analytics', icon: mainNavIcons.overview },
-  { to: '/admin/rooms', label: '房源', module: 'rooms', icon: mainNavIcons.rooms },
-  { to: '/admin/tenants', label: '租户', module: 'tenants', icon: mainNavIcons.tenants },
+  { to: '/admin/rooms', label: '宿舍', module: 'rooms', icon: mainNavIcons.rooms },
+  { to: '/admin/tenants', label: '员工', module: 'tenants', icon: mainNavIcons.tenants },
   { to: '/admin/meters', label: '抄表', module: 'meters', icon: mainNavIcons.meters },
   { to: '/admin/bills', label: '账单', module: 'bills', icon: mainNavIcons.bills },
 ]
@@ -518,8 +518,9 @@ const showNoPermHint = computed(() =>
 
 const mainNav = [
   { to: '/admin', label: '总览', module: 'analytics', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>' },
-  { to: '/admin/rooms', label: '房源管理', module: 'rooms', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>' },
-  { to: '/admin/tenants', label: '租户管理', module: 'tenants', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zm7 2a4 4 0 014 4v2h-4m-4-9.5a2.5 2.5 0 11-3 4.1"/></svg>' },
+  { to: '/admin/rooms', label: '宿舍房源', module: 'rooms', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>' },
+  { to: '/admin/leases', label: '租赁合同', module: 'rooms', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>' },
+  { to: '/admin/tenants', label: '住宿员工', module: 'tenants', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zm7 2a4 4 0 014 4v2h-4m-4-9.5a2.5 2.5 0 11-3 4.1"/></svg>' },
   { to: '/admin/meters', module: 'meters', label: '抄表记录', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>' },
   { to: '/admin/bills', module: 'bills', label: '抄表账单', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3"/></svg>' },
   { to: '/admin/bill-templates', module: 'bills', label: '账单模板', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a2 2 0 012-2h9l5 5v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 3v5h5M8 12h8M8 16h5"/></svg>' },
@@ -543,8 +544,9 @@ const visibleAdminNav = computed(() =>
 
 const titleMap: Record<string, string> = {
   '/admin': '总览',
-  '/admin/rooms': '房源管理',
-  '/admin/tenants': '租户管理',
+  '/admin/rooms': '宿舍房源',
+  '/admin/leases': '租赁合同',
+  '/admin/tenants': '住宿员工',
   '/admin/bills': '抄表账单',
   '/admin/bill-templates': '账单模板',
   '/admin/meters': '抄表记录',

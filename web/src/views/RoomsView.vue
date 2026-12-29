@@ -1,6 +1,6 @@
 <template>
   <div class="page-container animate-fade-in">
-    <PageHeader title="房源管理" description="房号、默认租金与费用、单价覆盖及抄表底数">
+    <PageHeader title="宿舍房源" description="房号、床位容量、归属合同与人均住宿成本">
       <template #actions>
         <!-- 免登录的房源登记（村委/中介场景）：一个台账一个链接 -->
         <button v-if="ledgerStore.canEdit('rooms')" class="btn-ghost" @click="showRoomApplyLink = true">房源登记链接</button>
@@ -131,6 +131,18 @@
                 在租租户
                 <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整在租租户列宽" @pointerdown="startResize($event, 'tenants')" @keydown="resizeKeydown($event, 'tenants')" @dblclick.stop="resetColumn('tenants')" @click.stop></span>
               </th>
+              <th v-if="isVisible('beds')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                床位
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整床位列宽" @pointerdown="startResize($event, 'beds')" @keydown="resizeKeydown($event, 'beds')" @dblclick.stop="resetColumn('beds')" @click.stop></span>
+              </th>
+              <th v-if="isVisible('dorm')" class="relative py-3 px-4 font-medium">
+                宿舍信息
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整宿舍信息列宽" @pointerdown="startResize($event, 'dorm')" @keydown="resizeKeydown($event, 'dorm')" @dblclick.stop="resetColumn('dorm')" @click.stop></span>
+              </th>
+              <th v-if="isVisible('per_capita')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                人均成本
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整人均成本列宽" @pointerdown="startResize($event, 'per_capita')" @keydown="resizeKeydown($event, 'per_capita')" @dblclick.stop="resetColumn('per_capita')" @click.stop></span>
+              </th>
               <th v-if="isVisible('created_at')" class="relative py-3 px-4 font-medium whitespace-nowrap" :aria-sort="sortAria('created_at')"><button type="button" class="inline-flex items-center gap-1 hover:text-foreground" @click="toggleSort('created_at')">创建时间<span class="text-[10px]">{{ sortMark('created_at') }}</span></button><span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整创建时间列宽" @pointerdown="startResize($event, 'created_at')" @keydown="resizeKeydown($event, 'created_at')" @dblclick.stop="resetColumn('created_at')" @click.stop></span></th>
               <th v-if="isVisible('updated_at')" class="relative py-3 px-4 font-medium whitespace-nowrap" :aria-sort="sortAria('updated_at')"><button type="button" class="inline-flex items-center gap-1 hover:text-foreground" @click="toggleSort('updated_at')">更新时间<span class="text-[10px]">{{ sortMark('updated_at') }}</span></button><span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整更新时间列宽" @pointerdown="startResize($event, 'updated_at')" @keydown="resizeKeydown($event, 'updated_at')" @dblclick.stop="resetColumn('updated_at')" @click.stop></span></th>
               <TableActionColumn
@@ -180,6 +192,29 @@
                   </span>
                 </template>
                 <span v-else class="badge bg-muted text-muted-foreground">空闲</span>
+              </td>
+              <td v-if="isVisible('beds')" class="py-3 px-4 text-xs whitespace-nowrap">
+                <span v-if="(r.occupied_beds || 0) > 0 || (r.vacant_beds || 0) > 0" :title="bedTitle(r)">
+                  <span class="font-medium tabular-nums">{{ r.occupied_beds || 0 }}</span>
+                  <span class="text-muted-foreground">/</span>
+                  <span class="tabular-nums">{{ (r.occupied_beds || 0) + (r.vacant_beds || 0) }}</span>
+                  <span class="text-muted-foreground ml-1">床</span>
+                  <span v-if="r.resident_count" class="badge ml-1 !px-1.5 !py-0.5 text-[11px] bg-muted text-muted-foreground">{{ r.resident_count }}人住</span>
+                </span>
+                <span v-else class="text-muted-foreground">—</span>
+              </td>
+              <td v-if="isVisible('dorm')" class="py-3 px-4 text-xs">
+                <div v-if="dormInfo(r).length" class="space-y-0.5">
+                  <div v-for="(line, li) in dormInfo(r)" :key="li" class="text-muted-foreground break-words" :title="line">{{ line }}</div>
+                </div>
+                <span v-else class="text-muted-foreground">—</span>
+              </td>
+              <td v-if="isVisible('per_capita')" class="py-3 px-4 text-right tabular-nums">
+                <template v-if="(r.per_capita_cost || 0) > 0">
+                  <div class="font-medium">{{ fmtMoney(r.per_capita_cost || 0) }}</div>
+                  <div v-if="(r.monthly_rent || 0) > 0" class="text-[11px] text-muted-foreground">月租 {{ fmtMoney(r.monthly_rent || 0) }}</div>
+                </template>
+                <span v-else class="text-muted-foreground">—</span>
               </td>
               <td v-if="isVisible('created_at')" class="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">{{ formatAuditTime(r.created_at) }}</td>
               <td v-if="isVisible('updated_at')" class="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">{{ formatAuditTime(r.updated_at) }}</td>
@@ -320,6 +355,70 @@
               v-model.number="form.area_size" type="number" step="0.01" min="0" max="100000"
               class="input-field !py-2 mt-1" placeholder="如 68.5，留空表示未填"
             />
+          </label>
+        </div>
+        <!-- 宿舍信息（选填，2026-12-29 公司宿舍台账改造）：对应原 Excel 台账的
+             区域 / 项目名称 / 男女宿舍 / 几居室 / 距项目距离 / 通勤时间 / 合计床位，
+             以及该房间归属的租赁合同（一份合同可含多间房）。 -->
+        <div class="rounded-xl border border-border p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-semibold text-muted-foreground">宿舍信息（选填）</p>
+            <span class="text-[11px] text-muted-foreground">用于分组、床位与人均成本核算</span>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">区域</span>
+              <input v-model="form.region" class="input-field !py-2 mt-1" placeholder="如 华北一区" />
+            </label>
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">项目名称</span>
+              <input v-model="form.project" class="input-field !py-2 mt-1" placeholder="如 北京联通大厦" />
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">性别限制</span>
+              <select v-model="form.gender_restriction" class="input-field !py-2 mt-1">
+                <option value="">不限</option>
+                <option v-for="g in DORM_GENDERS" :key="g" :value="g">{{ g }}</option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">房间类型</span>
+              <input v-model="form.room_type" class="input-field !py-2 mt-1" placeholder="如 员工宿舍 / 个人宿舍" />
+            </label>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">几居室</span>
+              <input v-model="form.layout" class="input-field !py-2 mt-1" placeholder="如 三室一厅" />
+            </label>
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">距项目距离（km）</span>
+              <input v-model.number="form.distance_km" type="number" step="0.1" min="0" class="input-field !py-2 mt-1" placeholder="如 5.5" />
+            </label>
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">通勤时间（分钟）</span>
+              <input v-model.number="form.commute_minutes" type="number" step="1" min="0" class="input-field !py-2 mt-1" placeholder="如 40" />
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">通勤方式说明</span>
+              <input v-model="form.commute_note" class="input-field !py-2 mt-1" placeholder="如 公交 40min" />
+            </label>
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">床位数量</span>
+              <input v-model.number="form.bed_capacity" type="number" step="1" min="0" class="input-field !py-2 mt-1" placeholder="如 12" />
+            </label>
+          </div>
+          <label class="block">
+            <span class="text-[11px] text-muted-foreground">归属租赁合同</span>
+            <select v-model.number="form.lease_id" class="input-field !py-2 mt-1">
+              <option :value="0">不绑定合同</option>
+              <option v-for="l in leaseOptions" :key="l.id" :value="l.id">{{ l.lease_no }}（{{ l.region || '—' }}{{ l.project ? ' / ' + l.project : '' }}）</option>
+            </select>
+            <p class="text-[11px] text-muted-foreground mt-1">在「租赁合同」里维护租期与月租金，房间的月租金与人均成本按合同计算。</p>
           </label>
         </div>
         <div>
@@ -665,6 +764,7 @@ import {
   getRoomApplications, getRooms, updateRoom,
   type HouseType, type Room, type RoomApplyLink, type RoomView, type SortOrder,
 } from '../api/rental'
+import { getLeases, DORM_GENDERS, type LeaseRow } from '../api/dorm'
 
 const route = useRoute()
 const router = useRouter()
@@ -694,6 +794,9 @@ const roomColumns = [
   { key: 'meters', label: '抄表底数', defaultWidth: 200, minWidth: 150 },
   { key: 'billing', label: '计费与缴费', defaultWidth: 220, minWidth: 160 },
   { key: 'tenants', label: '在租租户', defaultWidth: 160, minWidth: 120 },
+  { key: 'beds', label: '床位', defaultWidth: 120, minWidth: 100 },
+  { key: 'dorm', label: '宿舍信息', defaultWidth: 200, minWidth: 150 },
+  { key: 'per_capita', label: '人均成本', defaultWidth: 130, minWidth: 110 },
   { key: 'created_at', label: '创建时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'updated_at', label: '更新时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'operation', label: '操作', defaultWidth: 300, minWidth: 240, hideable: false },
@@ -804,6 +907,19 @@ const saving = ref(false)
 const formError = ref('')
 const form = ref<Partial<Room>>({})
 
+// 宿舍扩展（2026-12-29）：归属租赁合同下拉。一份合同可含多间房，
+// 房间绑合同后月租金与人均成本按合同租金计算。
+const leaseOptions = ref<LeaseRow[]>([])
+async function loadLeaseOptions() {
+  try {
+    const res = await getLeases({ page: 1, pageSize: 200 })
+    const data = res.data?.data
+    leaseOptions.value = (data?.items || []) as LeaseRow[]
+  } catch {
+    leaseOptions.value = []
+  }
+}
+
 // 房源类型：小区住宅 / 自建房·民房。位置字段始终显示且选填，房号必填。
 // 新数据以 house_type 为准；旧数据没有该字段时按楼栋/单元/楼层是否全空推断。
 const houseType = ref<'estate' | 'rural'>('estate')
@@ -854,6 +970,47 @@ function priceText(r: RoomView): string {
     parts.push(`燃气 ${numText(gas)} 元/方`)
   }
   return parts.length ? parts.join(' / ') : '—'
+}
+
+// 宿舍信息列：把「区域 / 项目 / 房型 / 性别限制 / 通勤 / 合同」拼成可读的几行。
+// 台账原表里这些信息散在多列，列表上按行展示方便核对。
+function dormInfo(r: RoomView): string[] {
+  const lines: string[] = []
+  const head: string[] = []
+  if (r.region) head.push(r.region)
+  if (r.project) head.push(r.project)
+  if (head.length) lines.push(head.join(' · '))
+  const meta: string[] = []
+  if (r.room_type) meta.push(r.room_type)
+  if (r.layout) meta.push(r.layout)
+  if (r.gender_restriction) meta.push(genderLabel(r.gender_restriction))
+  if (meta.length) lines.push(meta.join(' · '))
+  const commute: string[] = []
+  if (r.distance_km) commute.push(`距项目 ${numText(r.distance_km)}km`)
+  if (r.commute_minutes) commute.push(`通勤 ${r.commute_minutes}分钟`)
+  if (commute.length) lines.push(commute.join(' · '))
+  if (r.lease_no) {
+    const end = r.lease_end_date ? ` 至 ${r.lease_end_date}` : ''
+    lines.push(`合同 ${r.lease_no}${end}`)
+  }
+  return lines
+}
+
+// 床位列 tooltip：说明容量与空床数
+function bedTitle(r: RoomView): string {
+  const parts = [`床位 ${r.occupied_beds || 0}/${(r.occupied_beds || 0) + (r.vacant_beds || 0)}`]
+  if (r.bed_capacity) parts.push(`登记床位数 ${r.bed_capacity}`)
+  if (r.resident_count) parts.push(`在住 ${r.resident_count} 人`)
+  return parts.join(' · ')
+}
+
+// 性别限制枚举 → 中文（与后端 dormGender* 常量一致：男 / 女 / 混住）
+function genderLabel(v?: string): string {
+  if (!v) return ''
+  if (v === '男') return '仅男'
+  if (v === '女') return '仅女'
+  if (v === '混住') return '男女混住'
+  return v
 }
 
 function openCreate() {
@@ -1192,6 +1349,17 @@ async function save() {
       // 介绍费：方式 + 取值（平台策略由服务端判定，off 时会被忽略）
       referral_mode: (form.value.referral_mode || '') as '' | 'fixed' | 'percent',
       referral_value: Number(form.value.referral_value) || 0,
+      // 宿舍扩展（2026-12-29）：区域/项目/房型/床位容量/归属合同
+      region: (form.value.region || '').trim(),
+      project: (form.value.project || '').trim(),
+      gender_restriction: (form.value.gender_restriction || '').trim(),
+      room_type: (form.value.room_type || '').trim(),
+      layout: (form.value.layout || '').trim(),
+      distance_km: Math.max(0, Number(form.value.distance_km) || 0),
+      commute_minutes: Math.max(0, Number(form.value.commute_minutes) || 0),
+      commute_note: (form.value.commute_note || '').trim(),
+      bed_capacity: Math.max(0, Number(form.value.bed_capacity) || 0),
+      lease_id: Number(form.value.lease_id) || 0,
     }
     const res = editing.value
       ? await updateRoom(editing.value.id, payload)
@@ -1343,5 +1511,6 @@ onMounted(async () => {
   // 待审房源角标：村民随时可能通过免登录链接提交，进页面就查一次
   void loadRoomApplyPending()
   void loadReferralSettings()
+  void loadLeaseOptions()
 })
 </script>

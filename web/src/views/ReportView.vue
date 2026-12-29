@@ -509,7 +509,7 @@ function downloadCsv(lines: (string | number)[][]) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `租房管理-统计报表-${from.value}_${to.value}-${dimension.value}.csv`
+  a.download = `宿舍管理-统计报表-${from.value}_${to.value}-${dimension.value}.csv`
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

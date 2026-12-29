@@ -120,19 +120,23 @@ func Validate(def ConfigDef, value string) error {
 func init() {
 	RegisterConfig(ConfigDef{
 		Key: "site_title", Scope: ScopeSystem, Type: TypeString,
-		// 默认站名必须是中文「租房管理」：version.AppName 是内部应用名
+		// 默认站名必须是中文「宿舍管理」：version.AppName 是内部应用名
 		// （"rental"，用于统计/更新 UA 等，不能改），直接拿它当默认值会让
 		// 浏览器标题、登录页和侧栏都显示英文 rental（用户 2026-12-16 反馈）。
-		Default: "租房管理", Public: true,
+		// 2026-12-29 公司宿舍台账改造：应用定位从出租屋改为公司宿舍管理，
+		// 站名同步改成宿舍口径（管理员在系统配置里改过的不受影响）。
+		Default: "宿舍管理", Public: true,
 		Group: "general", Label: "站点标题",
 		Description: "显示在浏览器标题和页面头部的站点名称",
 	})
 	RegisterConfig(ConfigDef{
 		Key: "site_description", Scope: ScopeSystem, Type: TypeString,
-		// 默认值按应用写：这里是「租房管理」的站点描述。框架基线里是通用文案
+		// 默认值按应用写：这里是「宿舍管理」的站点描述。框架基线里是通用文案
 		// （「现代化的全栈应用框架」），实例仓库落地时必须换成自己的一句话简介，
 		// 否则系统配置里显示的是框架说明而不是这个应用（2026-10-11 用户要求）。
-		Default: "面向房东、公寓与宿舍管理者的租房管理：房源与租户登记、抄表出账、收款与欠缴跟踪，数据按台账隔离",
+		// 2026-12-29 公司宿舍台账改造：改为宿舍口径——整租合同、床位分配与
+		// 人均住宿成本。
+		Default: "面向公司宿舍管理的住宿台账：整租合同、房源与床位、住宿员工登记与月度人均成本核算，数据按台账隔离",
 		Public:  true,
 		Group:   "general", Label: "站点描述",
 		Description: "站点的简短介绍",

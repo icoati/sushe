@@ -1,6 +1,6 @@
 <template>
   <div class="page-container animate-fade-in">
-    <PageHeader title="租户管理" description="入住登记与退租管理，宿舍场景支持一房多名租户">
+    <PageHeader title="住宿员工" description="入住登记与退宿管理：一房多人、一人一床，支持按工号与部门汇总">
       <template #actions>
         <button class="btn-ghost relative" @click="openApplications">
           入住申请
@@ -162,6 +162,30 @@
                 <button type="button" class="inline-flex items-center gap-1 hover:text-foreground" @click="toggleSort('move_out_date')">退租日期<span class="text-[10px]">{{ sortMark('move_out_date') }}</span></button>
                 <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整退租日期列宽" @pointerdown="startResize($event, 'move_out_date')" @keydown="resizeKeydown($event, 'move_out_date')" @dblclick.stop="resetColumn('move_out_date')" @click.stop></span>
               </th>
+              <th v-if="isVisible('employee_no')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                工号
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整工号列宽" @pointerdown="startResize($event, 'employee_no')" @keydown="resizeKeydown($event, 'employee_no')" @dblclick.stop="resetColumn('employee_no')" @click.stop></span>
+              </th>
+              <th v-if="isVisible('department')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                部门
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整部门列宽" @pointerdown="startResize($event, 'department')" @keydown="resizeKeydown($event, 'department')" @dblclick.stop="resetColumn('department')" @click.stop></span>
+              </th>
+              <th v-if="isVisible('job_title')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                岗位
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整岗位列宽" @pointerdown="startResize($event, 'job_title')" @keydown="resizeKeydown($event, 'job_title')" @dblclick.stop="resetColumn('job_title')" @click.stop></span>
+              </th>
+              <th v-if="isVisible('bed_no')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                床位
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整床位列宽" @pointerdown="startResize($event, 'bed_no')" @keydown="resizeKeydown($event, 'bed_no')" @dblclick.stop="resetColumn('bed_no')" @click.stop></span>
+              </th>
+              <th v-if="isVisible('check_in_date')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                床位入住日
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整床位入住日列宽" @pointerdown="startResize($event, 'check_in_date')" @keydown="resizeKeydown($event, 'check_in_date')" @dblclick.stop="resetColumn('check_in_date')" @click.stop></span>
+              </th>
+              <th v-if="isVisible('check_out_date')" class="relative py-3 px-4 font-medium whitespace-nowrap">
+                退宿日
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整退宿日期列宽" @pointerdown="startResize($event, 'check_out_date')" @keydown="resizeKeydown($event, 'check_out_date')" @dblclick.stop="resetColumn('check_out_date')" @click.stop></span>
+              </th>
               <th v-if="isVisible('deposit')" class="relative py-3 px-4 font-medium text-right whitespace-nowrap" :aria-sort="sortAria('deposit')">
                 <button type="button" class="inline-flex items-center gap-1 w-full justify-end hover:text-foreground" @click="toggleSort('deposit')">押金<span class="text-[10px]">{{ sortMark('deposit') }}</span></button>
                 <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整押金列宽" @pointerdown="startResize($event, 'deposit')" @keydown="resizeKeydown($event, 'deposit')" @dblclick.stop="resetColumn('deposit')" @click.stop></span>
@@ -315,6 +339,25 @@
               </td>
               <td v-if="isVisible('move_out_date')" class="py-3 px-4">
                 <span class="text-muted-foreground tabular-nums">{{ t.move_out_date || '—' }}</span>
+              </td>
+              <td v-if="isVisible('employee_no')" class="py-3 px-4">
+                <span class="text-foreground tabular-nums whitespace-nowrap">{{ t.employee_no || '—' }}</span>
+              </td>
+              <td v-if="isVisible('department')" class="py-3 px-4">
+                <span class="text-muted-foreground break-words" :title="t.department || ''">{{ t.department || '—' }}</span>
+              </td>
+              <td v-if="isVisible('job_title')" class="py-3 px-4">
+                <span class="text-muted-foreground break-words" :title="t.job_title || ''">{{ t.job_title || '—' }}</span>
+              </td>
+              <td v-if="isVisible('bed_no')" class="py-3 px-4">
+                <span v-if="t.bed_no" class="badge bg-brand-500/10 text-brand-600 dark:text-brand-300 whitespace-nowrap">{{ t.bed_no }}</span>
+                <span v-else class="text-muted-foreground">—</span>
+              </td>
+              <td v-if="isVisible('check_in_date')" class="py-3 px-4">
+                <span class="text-muted-foreground tabular-nums whitespace-nowrap">{{ t.check_in_date || '—' }}</span>
+              </td>
+              <td v-if="isVisible('check_out_date')" class="py-3 px-4">
+                <span class="text-muted-foreground tabular-nums whitespace-nowrap">{{ t.check_out_date || '—' }}</span>
               </td>
               <td v-if="isVisible('deposit')" class="py-3 px-4 text-right tabular-nums">
                 <div class="text-right tabular-nums" :class="t.deposit ? 'text-foreground' : 'text-muted-foreground'">{{ t.deposit ? formatMoney(t.deposit) : '—' }}</div>
@@ -560,6 +603,49 @@
           <RoomSelect v-model.number="form.room_id" :rooms="tenantRoomOptions" placeholder="请选择房源" required />
           <p v-if="allRooms.length === 0" class="text-xs text-destructive mt-1">请先在「房源管理」中添加房源</p>
           <p v-else-if="tenantRoomOptions.length === 0" class="text-xs text-destructive mt-1">暂无空闲房源，可勾选「显示已租房间」后选择。</p>
+        </div>
+        <!-- 员工与床位：公司宿舍台账里除姓名外还要记工号、部门、岗位和床位。
+             原 Excel 台账只有姓名，这些字段是补出来的；不填也不影响原有登记流程。 -->
+        <div class="rounded-xl border border-border p-3.5 space-y-3">
+          <div>
+            <p class="text-xs font-semibold text-muted-foreground">员工与床位（选填）</p>
+            <p class="text-[11px] text-muted-foreground mt-1">
+              公司宿舍台账口径：填了工号与部门才能按部门汇总住宿成本；床位用于统计空置床位与入住率。
+            </p>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">工号</label>
+              <input v-model="form.employee_no" class="input-field" placeholder="选填" maxlength="64" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">部门</label>
+              <input v-model="form.department" class="input-field" placeholder="选填，如 传输车间" maxlength="128" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">岗位</label>
+              <input v-model="form.job_title" class="input-field" placeholder="选填" maxlength="64" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">入住日期</label>
+              <DateField v-model="form.check_in_date" type="date" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">退宿日期</label>
+              <DateField v-model="form.check_out_date" type="date" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">占用床位</label>
+              <select v-model.number="form.bed_id" class="input-field !py-2" :disabled="!form.room_id">
+                <option :value="0">未分配</option>
+                <option v-for="b in formBedOptions" :key="b.id" :value="b.id">
+                  {{ b.bed_no }}{{ b.bunk ? `（${b.bunk}）` : '' }}{{ b.occupied && b.occupant_name && b.occupant_name !== form.name ? ` · 已住 ${b.occupant_name}` : '' }}
+                </option>
+              </select>
+              <p v-if="!form.room_id" class="text-[11px] text-muted-foreground mt-1">先选房源才能选床位。</p>
+              <p v-else-if="!formBedOptions.length" class="text-[11px] text-muted-foreground mt-1">该房源还没建床位，可在「房源管理 → 床位」里添加。</p>
+            </div>
+          </div>
         </div>
         <!-- 计费与缴费：每个租户可以不一样，未设置时跟随偏好设置里的全局默认 -->
         <div class="rounded-xl border border-border p-3.5 space-y-3">
@@ -1194,6 +1280,7 @@ import TenantTransferModal from '../components/TenantTransferModal.vue'
 import CheckinReceiptsModal from '../components/CheckinReceiptsModal.vue'
 import FirstBillGenerateModal from '../components/FirstBillGenerateModal.vue'
 import { getChangeRequestPendingCount } from '../api/tenant'
+import { getBeds, type BedRow } from '../api/dorm'
 import { toast } from '../utils/toast'
 import { useResizableColumns } from '../composables/useResizableColumns'
 import {
@@ -1251,6 +1338,13 @@ const tenantColumns = [
   { key: 'move_in_date', label: '入住日期', defaultWidth: 110, minWidth: 95 },
   { key: 'lease_end_date', label: '租约到期日', defaultWidth: 120, minWidth: 100 },
   { key: 'move_out_date', label: '退租日期', defaultWidth: 110, minWidth: 95 },
+  // ---- 宿舍管理扩展（公司宿舍台账改造）----
+  { key: 'employee_no', label: '工号', defaultWidth: 100, minWidth: 80 },
+  { key: 'department', label: '部门', defaultWidth: 120, minWidth: 90 },
+  { key: 'job_title', label: '岗位', defaultWidth: 100, minWidth: 80 },
+  { key: 'bed_no', label: '床位', defaultWidth: 90, minWidth: 70 },
+  { key: 'check_in_date', label: '床位入住日', defaultWidth: 110, minWidth: 95 },
+  { key: 'check_out_date', label: '退宿日', defaultWidth: 110, minWidth: 95 },
   { key: 'deposit', label: '押金', defaultWidth: 100, minWidth: 80 },
   { key: 'deposit_items', label: '押金明细', defaultWidth: 170, minWidth: 110 },
   { key: 'water_mode', label: '水费模式', defaultWidth: 90, minWidth: 75 },
@@ -1386,6 +1480,28 @@ const createFirstBill = ref(true)
 const formError = ref('')
 const form = ref<Partial<Tenant>>({})
 const formRoom = computed(() => allRooms.value.find((room) => room.id === form.value.room_id) ?? null)
+
+// 表单里的床位下拉：随所选房源变化重新拉取。
+// 床位来自宿舍管理域（api/dorm.ts），已住床位会带上占用者姓名提示，
+// 避免宿管把两个人登记到同一张床上。
+const formBedOptions = ref<BedRow[]>([])
+async function loadFormBeds(roomId?: number) {
+  if (!roomId) {
+    formBedOptions.value = []
+    return
+  }
+  try {
+    const res = await getBeds({ room_id: roomId })
+    if (res.data?.code === 0) {
+      formBedOptions.value = (res.data.data ?? []) as BedRow[]
+    }
+  } catch {
+    formBedOptions.value = []
+  }
+}
+watch(() => form.value.room_id, (id) => {
+  void loadFormBeds(id || undefined)
+})
 // 新租户表单里暂存的押金单照片：保存成功拿到租户 ID 后再上传（编辑态组件自己即时上传）
 const depositFiles = ref<File[]>([])
 
@@ -1592,6 +1708,9 @@ function openCreate() {
     receipt_settings: null,
     tags: [],
     notes: '',
+    // 宿舍扩展字段（公司宿舍台账）：默认留空 = 不填，不影响原有登记流程
+    employee_no: '', department: '', job_title: '',
+    check_in_date: '', check_out_date: '', bed_id: 0,
   }
   formLeaseTerm.value = 0
   // 新租户默认全部收费项目参与
@@ -1599,6 +1718,7 @@ function openCreate() {
   formMembers.value = []
   formError.value = ''
   showModal.value = true
+  void loadFormBeds(form.value.room_id)
 }
 
 // ---------- 表单里的「入住成员」 ----------
@@ -1862,6 +1982,7 @@ function openEdit(t: Tenant) {
   formError.value = ''
   showModal.value = true
   void loadFormMembers(t.id)
+  void loadFormBeds(t.room_id)
 }
 
 async function loadRooms() {

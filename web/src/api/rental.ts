@@ -33,7 +33,7 @@ import type { ReceiptSettings } from '../stores/receipt'
 // 读 query 参数。
 
 /** 给查询参数补上当前台账的 ledger_id；尚未选好台账时不补。 */
-function withLedger<T extends Record<string, unknown> | undefined>(params: T): T & { ledger_id?: number } {
+export function withLedger<T extends Record<string, unknown> | undefined>(params: T): T & { ledger_id?: number } {
   const ledgerId = currentLedgerQuery()
   if (ledgerId === null) return (params ?? {}) as T & { ledger_id?: number }
   return { ...(params ?? ({} as T)), ledger_id: ledgerId }
@@ -111,6 +111,44 @@ export interface Room {
   created_at?: string
   /** 后端返回的最后更新时间（列表可选列，默认隐藏） */
   updated_at?: string
+  // ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
+  /** 区域（大区/片区） */
+  region?: string
+  /** 项目名称（公司驻地项目） */
+  project?: string
+  /** 性别限制：男 / 女 / 混住 */
+  gender_restriction?: string
+  /** 房间类型：员工宿舍 / 个人宿舍 / 管理层宿舍 */
+  room_type?: string
+  /** 几居室 */
+  layout?: string
+  /** 距项目距离（km） */
+  distance_km?: number
+  /** 通勤时间（分钟） */
+  commute_minutes?: number
+  /** 通勤方式说明 */
+  commute_note?: string
+  /** 床位容量 */
+  bed_capacity?: number
+  /** 绑定的租赁合同 ID */
+  lease_id?: number
+  // ---- 宿舍派生字段（后端批量计算，不落库）----
+  /** 在住人数（在住租户 + 在住住户成员） */
+  resident_count?: number
+  /** 已占用床位数 */
+  occupied_beds?: number
+  /** 空置床位数 */
+  vacant_beds?: number
+  /** 该房月租金（优先合同租金，其次房间默认租金） */
+  monthly_rent?: number
+  /** 人均成本（元/月/人） */
+  per_capita_cost?: number
+  /** 绑定合同的编号 */
+  lease_no?: string
+  /** 绑定合同的到期日 */
+  lease_end_date?: string
+  /** 距合同到期天数（-1 = 未填到期日） */
+  days_to_lease_end?: number
 }
 
 /** 房间当前生效的计费与缴费设置（后端按在租租户 → 全局默认解析，v0.2.3 起）。 */
@@ -251,6 +289,21 @@ export interface Tenant {
   created_at?: string
   /** 后端返回的最后更新时间（列表可选列，默认隐藏） */
   updated_at?: string
+  // ---- 宿舍管理扩展（公司宿舍台账改造）----
+  /** 工号 */
+  employee_no?: string
+  /** 部门 / 班组 / 车间 */
+  department?: string
+  /** 岗位 */
+  job_title?: string
+  /** 入住日期（YYYY-MM-DD），宿舍口径的「什么时候住进来」 */
+  check_in_date?: string
+  /** 退宿日期（YYYY-MM-DD），空 = 在住 */
+  check_out_date?: string
+  /** 占用的床位 id（0 = 未分配床位） */
+  bed_id?: number
+  /** 床位编号（列表接口补充，非表字段） */
+  bed_no?: string
 }
 
 /** 首期账单状态：generated 已存在；missing 未生成；conflict 同房同月已有其他租户账单。 */
@@ -1711,7 +1764,7 @@ export interface MeterImportCommitResult {
 
 export function downloadMeterImportTemplate(period: string) {
   const qs = new URLSearchParams({ period })
-  download(withLedgerUrl(`/api/rental/meter-import/template?${qs.toString()}`), exportFilename('租房管理-抄表导入模板'), true)
+  download(withLedgerUrl(`/api/rental/meter-import/template?${qs.toString()}`), exportFilename('宿舍管理-抄表导入模板'), true)
 }
 
 export function previewMeterImport(file: File, period: string) {
@@ -1781,7 +1834,7 @@ export function downloadMeterRecordImportTemplate(period: string) {
   const qs = new URLSearchParams({ period })
   download(
     withLedgerUrl(`/api/rental/meter-records/import/template?${qs.toString()}`),
-    exportFilename('租房管理-抄表记录导入模板', 'xlsx'),
+    exportFilename('宿舍管理-抄表记录导入模板', 'xlsx'),
     true,
   )
 }
@@ -1809,7 +1862,7 @@ export function commitMeterRecordImport(file: File, period: string) {
 // ---------- 导入导出 ----------
 
 export function downloadTemplate() {
-  download(withLedgerUrl('/api/rental/template?format=xlsx'), exportFilename('租房管理-账单导入模板', 'xlsx'))
+  download(withLedgerUrl('/api/rental/template?format=xlsx'), exportFilename('宿舍管理-账单导入模板', 'xlsx'))
 }
 
 export function exportBills(
@@ -1851,7 +1904,7 @@ export function exportBills(
   if (filters.room_id) qs.set('room_id', String(filters.room_id))
   if (filters.fields?.length) qs.set('fields', filters.fields.join(','))
   const q = qs.toString()
-  download(withLedgerUrl(`/api/rental/export${q ? `?${q}` : ''}`), exportFilename('租房管理-账单', 'xlsx'), true)
+  download(withLedgerUrl(`/api/rental/export${q ? `?${q}` : ''}`), exportFilename('宿舍管理-账单', 'xlsx'), true)
 }
 
 export function exportRooms(params: { keyword?: string; status?: string; house_type?: HouseType; tag?: string; ids?: string; fields?: string[] } & RoomLocationFilters = {}) {
@@ -1870,7 +1923,7 @@ export function exportRooms(params: { keyword?: string; status?: string; house_t
   if (params.fields?.length) qs.set('fields', params.fields.join(','))
   qs.set('format', 'xlsx')
   const q = qs.toString()
-  download(withLedgerUrl(`/api/rental/rooms/export?${q}`), exportFilename('租房管理-房源', 'xlsx'), true)
+  download(withLedgerUrl(`/api/rental/rooms/export?${q}`), exportFilename('宿舍管理-房源', 'xlsx'), true)
 }
 
 /** 自定义表读数导出：前端按当前筛选拼好行列，服务端统一下发全文本 xlsx，
