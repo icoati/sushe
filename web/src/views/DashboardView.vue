@@ -130,14 +130,10 @@
             <span class="text-sm text-muted-foreground">空闲</span>
             <span class="text-base sm:text-lg font-bold text-foreground tabular-nums">{{ stats?.rooms_vacant ?? 0 }}</span>
           </RouterLink>
-          <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="flex items-center justify-between px-3 py-2 sm:p-3.5 rounded-xl bg-muted hover:ring-1 hover:ring-brand-400/60 transition" title="查看在租租户">
-            <span class="text-sm text-muted-foreground">在租租户</span>
+          <!-- 2026-12-30 用户要求：公司宿舍口径，「在租租户」改称「住宿员工」，「住户成员」一行去掉 -->
+          <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="flex items-center justify-between px-3 py-2 sm:p-3.5 rounded-xl bg-muted hover:ring-1 hover:ring-brand-400/60 transition" title="查看住宿员工">
+            <span class="text-sm text-muted-foreground">住宿员工</span>
             <span class="text-base sm:text-lg font-bold text-foreground tabular-nums">{{ stats?.tenants_active ?? 0 }}</span>
-          </RouterLink>
-          <!-- 住户成员：只登记身份、不参与计费（docs/08）。单独一行，避免和「租户」混成一个数 -->
-          <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="flex items-center justify-between px-3 py-2 sm:p-3.5 rounded-xl bg-muted hover:ring-1 hover:ring-brand-400/60 transition" title="查看在租租户及其住户成员">
-            <span class="text-sm text-muted-foreground">住户成员</span>
-            <span class="text-base sm:text-lg font-bold text-foreground tabular-nums">{{ stats?.members_active ?? 0 }}</span>
           </RouterLink>
         </div>
       </div>
@@ -190,13 +186,13 @@
       <div class="surface rounded-2xl p-3 sm:p-6">
         <div class="flex items-center justify-between mb-2.5 sm:mb-4">
           <h3 class="text-sm sm:text-base font-bold text-foreground">
-            <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="hover:text-brand-600 dark:hover:text-brand-300" title="查看在租租户">租约到期提醒</RouterLink>
+            <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="hover:text-brand-600 dark:hover:text-brand-300" title="查看住宿员工">租约到期提醒</RouterLink>
           </h3>
-          <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="badge shrink-0 hover:underline" :class="leaseDue.length ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300' : 'bg-muted text-muted-foreground'" title="查看在租租户">
+          <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="badge shrink-0 hover:underline" :class="leaseDue.length ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300' : 'bg-muted text-muted-foreground'" title="查看住宿员工">
             {{ leaseDue.length ? `${leaseDue.length} 户` : '暂无' }}
           </RouterLink>
         </div>
-        <RouterLink v-if="!leaseDue.length" :to="{ path: '/admin/tenants', query: { active: '1' } }" class="block text-sm text-muted-foreground py-4 text-center hover:text-brand-600 dark:hover:text-brand-300 transition-colors" title="查看在租租户">
+        <RouterLink v-if="!leaseDue.length" :to="{ path: '/admin/tenants', query: { active: '1' } }" class="block text-sm text-muted-foreground py-4 text-center hover:text-brand-600 dark:hover:text-brand-300 transition-colors" title="查看住宿员工">
           60 天内没有到期的租约。
         </RouterLink>
         <div v-else class="-mx-2 space-y-1.5">
@@ -205,7 +201,7 @@
             :key="t.id"
             :to="{ path: '/admin/tenants', query: { active: '1', keyword: t.name } }"
             class="flex items-center justify-between rounded-xl border border-border bg-surface/80 px-3 py-2 group hover:border-brand-400/60 hover:bg-brand-500/[0.04] transition-colors"
-            :title="`查看租户 ${t.name}`"
+            :title="`查看住宿员工 ${t.name}`"
           >
             <div class="min-w-0">
               <span class="text-sm font-semibold text-foreground">{{ t.name }}</span>
@@ -409,15 +405,15 @@ const statCards = computed(() => [
     title: '查看全部房源',
   },
   {
-    // 在住人数 = 在租租户 + 在住住户成员：一间房可能住好几个人，只数租户会少算；
-    // 费用口径不受影响，账单只按租户出（docs/08-租户与住户成员设计.md）
-    label: '在住人数',
+    // 住宿总数 = 在住租户 + 在住住户成员（宿舍口径下就是实际住宿人数，2026-12-30 改称「住宿总数」；
+    // 界面不再单列「住户成员」，只显示住宿员工数作副标题）
+    label: '住宿总数',
     value: String(stats.value?.residents_active ?? 0),
-    sub: `租户 ${stats.value?.tenants_active ?? 0} · 住户成员 ${stats.value?.members_active ?? 0}`,
+    sub: `住宿员工 ${stats.value?.tenants_active ?? 0}`,
     bg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 7a4 4 0 104 0zm7 14v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>',
     to: { path: '/admin/tenants', query: { active: '1' } },
-    title: '查看在租租户与住户成员',
+    title: '查看住宿员工',
   },
   ...(billingEnabled ? [{
     label: '本月实收',
