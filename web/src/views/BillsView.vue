@@ -24,7 +24,6 @@
           <option value="partial">部分已缴</option>
           <option value="paid">已缴清</option>
         </select>
-        <RoomCascadeFilters v-model="cascade" :rooms="allRooms" />
         <input v-model="keyword" class="input-field flex-1 min-w-[160px] !py-2" placeholder="搜索房号或租户…" @keyup.enter="applyFilters" />
         <button class="btn-brand !py-2" @click="applyFilters">查询</button>
         <button type="button" class="btn-ghost !py-2" @click="resetFilters">重置</button>
@@ -907,8 +906,6 @@ import TableActionColumn from '../components/TableActionColumn.vue'
 import { useTableSelection } from '../composables/useTableSelection'
 import { batchResultOf, useBatchAction } from '../composables/useBatchAction'
 import Pagination from '../components/Pagination.vue'
-import RoomCascadeFilters from '../components/RoomCascadeFilters.vue'
-import { emptyRoomCascade, roomCascadeFilterCount, roomCascadeParams, type RoomCascadeValue } from '../utils/roomCascade'
 import TableScroll from '../components/TableScroll.vue'
 import VoucherPicker from '../components/VoucherPicker.vue'
 import TableColumnSettings from '../components/TableColumnSettings.vue'
@@ -982,10 +979,6 @@ const periodFrom = ref('')
 const periodTo = ref('')
 const billType = ref<'' | PayCycle>('')
 const status = ref('')
-const cascade = ref<RoomCascadeValue>(emptyRoomCascade())
-const filterCommunity = computed(() => cascade.value.community)
-const filterRoomId = computed(() => cascade.value.roomId)
-watch(cascade, () => load(1), { deep: true })
 const keyword = ref('')
 const saving = ref(false)
 
@@ -1282,11 +1275,6 @@ const billsFilterSummary = computed(() =>
     periodFrom.value && periodTo.value ? `${periodFrom.value} ~ ${periodTo.value}` : periodFrom.value || periodTo.value || '全部月份',
     billsTypeText.value[billType.value] || null,
     billsStatusText[status.value] || '全部状态',
-    filterCommunity.value || null,
-    cascade.value.building || null,
-    cascade.value.unit || null,
-    cascade.value.floor || null,
-    filterRoomId.value ? (allRooms.value.find((r) => r.id === filterRoomId.value)?.room_no || '指定房源') : null,
     keyword.value ? `“${keyword.value}”` : null,
   ].filter(Boolean).join(' · '),
 )
@@ -1294,8 +1282,7 @@ const billsFilterSummary = computed(() =>
 // （2026-10-11 审计）。
 const billsFilterCount = computed(() =>
   (periodFrom.value || periodTo.value ? 1 : 0) +
-  (billType.value ? 1 : 0) + (status.value ? 1 : 0) + (keyword.value ? 1 : 0) +
-  roomCascadeFilterCount(cascade.value))
+  (billType.value ? 1 : 0) + (status.value ? 1 : 0) + (keyword.value ? 1 : 0))
 
 const filterRef = ref<InstanceType<typeof FilterPanel> | null>(null)
 
@@ -1319,16 +1306,14 @@ function applyFilters() {
 }
 
 function resetFilters() {
-  const cascadeChanged = roomCascadeFilterCount(cascade.value) > 0
   periodFrom.value = ''
   periodTo.value = ''
   billType.value = ''
   status.value = ''
   keyword.value = ''
-  cascade.value = emptyRoomCascade()
   if (Object.keys(route.query).length > 0) {
     void router.replace({ query: {} })
-  } else if (!cascadeChanged) {
+  } else {
     load(1)
   }
   filterRef.value?.collapse()
@@ -1539,7 +1524,6 @@ async function load(p = page.value) {
       period_to: periodTo.value || undefined,
       bill_type: billType.value || undefined,
       status: status.value, keyword: keyword.value,
-      ...roomCascadeParams(cascade.value),
       sort: sortKey.value || undefined,
       order: sortKey.value ? sortOrder.value : undefined,
     })
@@ -1565,7 +1549,6 @@ function doExport(fields?: string[]) {
     bill_type: billType.value || undefined,
     status: status.value || undefined,
     keyword: keyword.value || undefined,
-    ...roomCascadeParams(cascade.value),
     ids: selectedIds.value.length ? selectedIds.value.join(',') : undefined,
     fields: fields?.length ? fields : undefined,
   })

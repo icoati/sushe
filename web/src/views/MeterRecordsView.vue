@@ -12,7 +12,6 @@
         <DateField v-model="periodFrom" type="month" class="!py-2 !w-[140px]" placeholder="账期开始" @change="load(1)" />
         <span class="text-xs text-muted-foreground shrink-0">至</span>
         <DateField v-model="periodTo" type="month" class="!py-2 !w-[140px]" placeholder="账期结束" @change="load(1)" />
-        <RoomCascadeFilters v-model="cascade" :rooms="allRooms" />
         <select v-model="billStatus" class="input-field !py-2 !w-[132px]" aria-label="开票状态" @change="load(1)">
           <option value="">开票状态</option>
           <option value="billed">已开票</option>
@@ -474,8 +473,6 @@ import TableActionColumn from '../components/TableActionColumn.vue'
 import { useTableSelection } from '../composables/useTableSelection'
 import { batchResultOf, useBatchAction } from '../composables/useBatchAction'
 import Pagination from '../components/Pagination.vue'
-import RoomCascadeFilters from '../components/RoomCascadeFilters.vue'
-import { emptyRoomCascade, roomCascadeFilterCount, roomCascadeParams, type RoomCascadeValue } from '../utils/roomCascade'
 import TableScroll from '../components/TableScroll.vue'
 import TableColumnSettings from '../components/TableColumnSettings.vue'
 import ExportFieldsButton from '../components/ExportFieldsButton.vue'
@@ -603,30 +600,21 @@ const meterSettingsColumns = computed(() => meterColumns.filter((column) => {
 const visibleMeterColumns = computed(() => meterSettingsColumns.value.filter((column) => isVisible(column.key)))
 const visibleMeterColumnKeys = computed(() => visibleMeterColumns.value.map((column) => column.key))
 
-// 账期区间（YYYY-MM 闭区间，两端可留空）+ 小区/楼栋/单元/楼层/房源级联
+// 账期区间（YYYY-MM 闭区间，两端可留空）；原小区/楼栋/单元/楼层/房源级联筛选已去掉（2026-12-30）
 const periodFrom = ref('')
 const periodTo = ref('')
 const billStatus = ref<'' | 'billed' | 'unbilled'>('')
-const cascade = ref<RoomCascadeValue>(emptyRoomCascade())
-const community = computed(() => cascade.value.community)
-const roomId = computed(() => cascade.value.roomId)
-watch(cascade, () => load(1), { deep: true })
 
 // 手机端筛选摘要行与非默认条件数（徽标，账期区间常驻不计入）
 const metersFilterSummary = computed(() =>
   [
     periodFrom.value && periodTo.value ? `${periodFrom.value} ~ ${periodTo.value}` : periodFrom.value || periodTo.value || '全部月份',
-    community.value || '全部区域',
-    cascade.value.building || '全部楼栋',
-    cascade.value.unit || '全部单元',
-    cascade.value.floor || '全部楼层',
-    roomId.value ? (allRooms.value.find((r) => r.id === roomId.value)?.room_no || '指定房源') : '全部房源',
     billStatus.value === 'unbilled' ? '未开票' : billStatus.value === 'billed' ? '已开票' : '全部开票状态',
   ].join(' · '),
 )
 // 徽标统计非默认条件：账期区间此前漏算（只填区间时徽标为 0）。
 const metersFilterCount = computed(() =>
-  (periodFrom.value || periodTo.value ? 1 : 0) + roomCascadeFilterCount(cascade.value) + (billStatus.value ? 1 : 0))
+  (periodFrom.value || periodTo.value ? 1 : 0) + (billStatus.value ? 1 : 0))
 
 const filterRef = ref<InstanceType<typeof FilterPanel> | null>(null)
 
@@ -636,12 +624,10 @@ function applyFilters() {
 }
 
 function resetFilters() {
-  const cascadeChanged = roomCascadeFilterCount(cascade.value) > 0
   periodFrom.value = ''
   periodTo.value = ''
   billStatus.value = ''
-  cascade.value = emptyRoomCascade()
-  if (!cascadeChanged) load(1)
+  load(1)
   filterRef.value?.collapse()
 }
 
@@ -961,7 +947,6 @@ async function load(p = page.value) {
       period_from: periodFrom.value || undefined,
       period_to: periodTo.value || undefined,
       bill_status: billStatus.value || undefined,
-      ...roomCascadeParams(cascade.value),
       sort: sortKey.value || undefined,
       order: sortKey.value ? sortOrder.value : undefined,
     })
@@ -984,7 +969,6 @@ function doExport(fields?: string[]) {
     period_from: periodFrom.value || undefined,
     period_to: periodTo.value || undefined,
     bill_status: billStatus.value || undefined,
-    ...roomCascadeParams(cascade.value),
     ids: selectedIds.value.length ? [...selectedIds.value] : undefined,
     fields: fields?.length ? fields : undefined,
   })

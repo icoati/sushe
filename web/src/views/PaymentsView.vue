@@ -12,7 +12,6 @@
         <DateField v-model="periodFrom" type="month" class="!py-2 !w-[140px]" @change="load(1)" />
         <span class="text-xs text-muted-foreground shrink-0">至</span>
         <DateField v-model="periodTo" type="month" class="!py-2 !w-[140px]" @change="load(1)" />
-        <RoomCascadeFilters v-model="cascade" :rooms="allRooms" />
         <input v-model="keyword" class="input-field flex-1 min-w-[160px] !py-2" placeholder="搜索房号 / 租户 / 备注 / 收款人…" @keyup.enter="applyFilters" />
         <button class="btn-brand !py-2" @click="applyFilters">查询</button>
         <button type="button" class="btn-ghost !py-2" @click="resetFilters">重置</button>
@@ -280,8 +279,6 @@ import SelectionCheckbox from '../components/SelectionCheckbox.vue'
 import { useTableSelection } from '../composables/useTableSelection'
 import { batchResultOf, useBatchAction } from '../composables/useBatchAction'
 import Pagination from '../components/Pagination.vue'
-import RoomCascadeFilters from '../components/RoomCascadeFilters.vue'
-import { emptyRoomCascade, roomCascadeFilterCount, roomCascadeParams, type RoomCascadeValue } from '../utils/roomCascade'
 import TableScroll from '../components/TableScroll.vue'
 import TableColumnSettings from '../components/TableColumnSettings.vue'
 import ExportFieldsButton from '../components/ExportFieldsButton.vue'
@@ -317,12 +314,10 @@ function applyFilters() {
 
 function resetFilters() {
   clearSelection()
-  const cascadeChanged = roomCascadeFilterCount(cascade.value) > 0
   periodFrom.value = ''
   periodTo.value = ''
   keyword.value = ''
-  cascade.value = emptyRoomCascade()
-  if (!cascadeChanged) load(1)
+  load(1)
   filterRef.value?.collapse()
 }
 
@@ -355,25 +350,16 @@ const periodFrom = ref('')
 const periodTo = ref('')
 const keyword = ref('')
 const allRooms = ref<RoomView[]>([])
-const cascade = ref<RoomCascadeValue>(emptyRoomCascade())
-const community = computed(() => cascade.value.community)
-const roomId = computed(() => cascade.value.roomId)
-watch(cascade, () => load(1), { deep: true })
 
 const paymentsFilterSummary = computed(() =>
   [
     periodFrom.value || '开始不限',
     periodTo.value ? `至 ${periodTo.value}` : null,
-    community.value || null,
-    cascade.value.building || null,
-    cascade.value.unit || null,
-    cascade.value.floor || null,
-    roomId.value ? (allRooms.value.find((r) => r.id === roomId.value)?.room_no || '指定房源') : null,
     keyword.value ? `“${keyword.value}”` : null,
   ].filter(Boolean).join(' · ') || '全部收款',
 )
 
-const paymentsFilterCount = computed(() => (periodFrom.value || periodTo.value ? 1 : 0) + (keyword.value ? 1 : 0) + roomCascadeFilterCount(cascade.value))
+const paymentsFilterCount = computed(() => (periodFrom.value || periodTo.value ? 1 : 0) + (keyword.value ? 1 : 0))
 
 // 统计口径：入账金额是账单核销口径（默认，历史数字不变）；
 // 实收金额是房东实际到手的钱，抹零/少收只有在这个口径下才体现。
@@ -510,7 +496,6 @@ function exportList(fields?: string[]) {
     period_from: periodFrom.value || undefined,
     period_to: periodTo.value || undefined,
     keyword: keyword.value,
-    ...roomCascadeParams(cascade.value),
     ids: selectedIds.value.length ? selectedIds.value.join(',') : undefined,
     fields: fields?.length ? fields : undefined,
   })
@@ -524,7 +509,6 @@ async function load(p = page.value) {
       period_from: periodFrom.value || undefined,
       period_to: periodTo.value || undefined,
       keyword: keyword.value,
-      ...roomCascadeParams(cascade.value),
       sort: sortKey.value || undefined,
       order: sortKey.value ? sortOrder.value : undefined,
       basis: basis.value,
