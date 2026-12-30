@@ -12,6 +12,11 @@ type roomDimensionFilters struct {
 	building  string
 	unit      string
 	floor     string
+	// 宿舍维度（2026-12-30）：分公司 / 区域 / 项目。房间上有这三列，
+	// 租户等通过 room_id 子查询同样能按它们筛。
+	branch  string
+	region  string
+	project string
 }
 
 func roomDimensionFiltersFromQuery(c *gin.Context) roomDimensionFilters {
@@ -20,11 +25,15 @@ func roomDimensionFiltersFromQuery(c *gin.Context) roomDimensionFilters {
 		building:  strings.TrimSpace(c.Query("building")),
 		unit:      strings.TrimSpace(c.Query("unit")),
 		floor:     strings.TrimSpace(c.Query("floor")),
+		branch:    strings.TrimSpace(c.Query("branch")),
+		region:    strings.TrimSpace(c.Query("region")),
+		project:   strings.TrimSpace(c.Query("project")),
 	}
 }
 
 func (f roomDimensionFilters) empty() bool {
-	return f.community == "" && f.building == "" && f.unit == "" && f.floor == ""
+	return f.community == "" && f.building == "" && f.unit == "" && f.floor == "" &&
+		f.branch == "" && f.region == "" && f.project == ""
 }
 
 func (f roomDimensionFilters) apply(query *gorm.DB) *gorm.DB {
@@ -39,6 +48,15 @@ func (f roomDimensionFilters) apply(query *gorm.DB) *gorm.DB {
 	}
 	if f.floor != "" {
 		query = query.Where("floor = ?", f.floor)
+	}
+	if f.branch != "" {
+		query = query.Where("branch = ?", f.branch)
+	}
+	if f.region != "" {
+		query = query.Where("region = ?", f.region)
+	}
+	if f.project != "" {
+		query = query.Where("project = ?", f.project)
 	}
 	return query
 }

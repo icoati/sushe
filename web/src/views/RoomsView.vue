@@ -19,6 +19,19 @@
       <div class="flex flex-wrap items-center gap-3">
         <input v-model="keyword" class="input-field flex-1 min-w-[200px] !py-2" placeholder="搜索房号 / 区域 / 标签 / 租户…" @keyup.enter="applyFilters" />
         <RoomCascadeFilters v-model="cascade" :rooms="allRooms" />
+        <!-- 宿舍维度筛选（2026-12-30）：分公司 / 区域 / 项目 -->
+        <select v-model="filterBranch" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="分公司筛选">
+          <option value="">全部分公司</option>
+          <option v-for="b in branchOptions" :key="b" :value="b">{{ b }}</option>
+        </select>
+        <select v-model="filterRegion" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="宿舍区域筛选">
+          <option value="">全部区域</option>
+          <option v-for="r in regionOptions" :key="r" :value="r">{{ r }}</option>
+        </select>
+        <select v-model="filterProject" class="input-field !py-2 !w-auto max-w-[170px]" @change="load(1)" aria-label="宿舍项目筛选">
+          <option value="">全部项目</option>
+          <option v-for="p in projectOptions" :key="p" :value="p">{{ p }}</option>
+        </select>
         <select v-model="filterHouseType" class="input-field !py-2 !w-auto max-w-[150px]" @change="load(1)">
           <option value="">全部类型</option>
           <option value="estate">小区住宅</option>
@@ -366,7 +379,11 @@
             <p class="text-xs font-semibold text-muted-foreground">宿舍信息（选填）</p>
             <span class="text-[11px] text-muted-foreground">用于分组、床位与人均成本核算</span>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-3 gap-3">
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">分公司</span>
+              <input v-model="form.branch" class="input-field !py-2 mt-1" placeholder="如 食品分公司" />
+            </label>
             <label class="block">
               <span class="text-[11px] text-muted-foreground">区域</span>
               <input v-model="form.region" class="input-field !py-2 mt-1" placeholder="如 华北一区" />
@@ -818,6 +835,13 @@ const filterBuilding = computed(() => cascade.value.building)
 const filterRoomId = computed(() => cascade.value.roomId)
 const filterTag = ref('')
 const filterHouseType = ref<'' | HouseType>('')
+// 宿舍维度筛选（2026-12-30）：分公司 / 区域 / 项目
+const filterBranch = ref('')
+const filterRegion = ref('')
+const filterProject = ref('')
+const branchOptions = computed(() => [...new Set(allRooms.value.map((r) => r.branch).filter(Boolean))].sort())
+const regionOptions = computed(() => [...new Set(allRooms.value.map((r) => r.region).filter(Boolean))].sort())
+const projectOptions = computed(() => [...new Set(allRooms.value.map((r) => r.project).filter(Boolean))].sort())
 watch(cascade, () => load(1), { deep: true })
 // 标签筛选候选与表单建议（同源：全部房源的已用标签）
 const tagFilterOptions = computed(() => [...new Set(allRooms.value.flatMap((r) => r.tags ?? []))].sort())
@@ -837,16 +861,19 @@ const roomsFilterSummary = computed(() =>
   [
     keyword.value ? `“${keyword.value}”` : '未搜索',
     filterHouseType.value ? houseTypeLabel(filterHouseType.value) : '全部类型',
-    filterCommunity.value || '全部区域',
+    filterCommunity.value || '全部小区',
     filterBuilding.value || '全部楼栋',
     cascade.value.unit || '全部单元',
     cascade.value.floor || '全部楼层',
     filterRoomId.value ? (allRooms.value.find((room) => room.id === filterRoomId.value)?.room_no || '指定房源') : '全部房源',
+    filterBranch.value || '全部分公司',
+    filterRegion.value || '全部区域',
+    filterProject.value || '全部项目',
     filterTag.value ? `#${filterTag.value}` : '全部标签',
     status.value === 'occupied' ? '在租' : status.value === 'vacant' ? '空闲' : status.value === 'archived' ? '已归档' : '全部状态',
   ].join(' · '),
 )
-const roomsFilterCount = computed(() => (keyword.value ? 1 : 0) + (filterHouseType.value ? 1 : 0) + roomCascadeFilterCount(cascade.value) + (filterTag.value ? 1 : 0) + (status.value ? 1 : 0))
+const roomsFilterCount = computed(() => (keyword.value ? 1 : 0) + (filterHouseType.value ? 1 : 0) + roomCascadeFilterCount(cascade.value) + (filterTag.value ? 1 : 0) + (status.value ? 1 : 0) + (filterBranch.value ? 1 : 0) + (filterRegion.value ? 1 : 0) + (filterProject.value ? 1 : 0))
 
 const filterRef = ref<InstanceType<typeof FilterPanel> | null>(null)
 
@@ -863,6 +890,9 @@ function resetFilters() {
   filterHouseType.value = ''
   filterTag.value = ''
   status.value = ''
+  filterBranch.value = ''
+  filterRegion.value = ''
+  filterProject.value = ''
   cascade.value = emptyRoomCascade()
   if (Object.keys(route.query).length > 0) {
     void router.replace({ query: {} })
@@ -983,6 +1013,7 @@ function priceText(r: RoomView): string {
 function dormInfo(r: RoomView): string[] {
   const lines: string[] = []
   const head: string[] = []
+  if (r.branch) head.push(r.branch)
   if (r.region) head.push(r.region)
   if (r.project) head.push(r.project)
   if (head.length) lines.push(head.join(' · '))
@@ -1033,6 +1064,10 @@ function openCreate() {
     address: '', area_size: 0,
     tags: [],
     notes: '',
+    branch: '', region: '', project: '',
+    gender_restriction: '', room_type: '', layout: '',
+    distance_km: 0, commute_minutes: 0, commute_note: '',
+    bed_capacity: 0, lease_id: 0,
   }
   formError.value = ''
   showModal.value = true
@@ -1288,6 +1323,9 @@ async function load(p = page.value) {
       page: p, pageSize, keyword: keyword.value, status: status.value,
       house_type: filterHouseType.value || undefined,
       ...roomCascadeParams(cascade.value),
+      branch: filterBranch.value || undefined,
+      region: filterRegion.value || undefined,
+      project: filterProject.value || undefined,
       tag: filterTag.value || undefined,
       sort: sortKey.value || undefined,
       order: sortKey.value ? sortOrder.value : undefined,
@@ -1310,6 +1348,9 @@ function exportRooms(fields?: string[]) {
     house_type: filterHouseType.value || undefined,
     tag: filterTag.value || undefined,
     ...roomCascadeParams(cascade.value),
+    branch: filterBranch.value || undefined,
+    region: filterRegion.value || undefined,
+    project: filterProject.value || undefined,
     ids: selectedIds.value.length ? selectedIds.value.join(',') : undefined,
     fields: fields?.length ? fields : undefined,
   })
@@ -1355,7 +1396,8 @@ async function save() {
       // 介绍费：方式 + 取值（平台策略由服务端判定，off 时会被忽略）
       referral_mode: (form.value.referral_mode || '') as '' | 'fixed' | 'percent',
       referral_value: Number(form.value.referral_value) || 0,
-      // 宿舍扩展（2026-12-29）：区域/项目/房型/床位容量/归属合同
+      // 宿舍扩展（2026-12-29）：分公司/区域/项目/房型/床位容量/归属合同
+      branch: (form.value.branch || '').trim(),
       region: (form.value.region || '').trim(),
       project: (form.value.project || '').trim(),
       gender_restriction: (form.value.gender_restriction || '').trim(),

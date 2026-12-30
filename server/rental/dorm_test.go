@@ -487,3 +487,172 @@ func TestDormRecordsAreLedgerScoped(t *testing.T) {
 		t.Errorf("跨台账删床位应被拒绝，实际 200：%s", w.Body.String())
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 2026-12-30：一本账多分公司 + 按分公司/区域/项目筛选与汇总拆分
+// ---------------------------------------------------------------------------
+
+// seedDormRoomDim 建一间带 分公司/区域/项目 的房源，返回房间 ID。
+func seedDormRoomDim(t *testing.T, env *testEnv, roomNo, branch, region, project string, bedCapacity int) uint {
+	t.Helper()
+	room := Room{
+		UserID: env.adminID, LedgerID: env.personalLedger,
+		Community: "测试小区", RoomNo: roomNo,
+		Branch: branch, Region: region, Project: project,
+		BedCapacity: bedCapacity,
+	}
+	if err := env.db.Create(&room).Error; err != nil {
+		t.Fatalf("seed room: %v", err)
+	}
+	return room.ID
+}
+
+// TestDormRoomListFiltersByBranchRegionProject：房源列表按分公司/区域/项目筛选。
+func TestDormRoomListFiltersByBranchRegionProject(t *testing.T) {
+	env := setupEnv(t)
+	seedDormRoomDim(t, env, "A-101", "食品分公司", "华北一区", "北京联通大厦", 4)
+	seedDormRoomDim(t, env, "B-201", "保安分公司", "华南区", "东海中心项目", 6)
+
+	cases := []struct {
+		name string
+		qs   string
+		want int
+	}{
+		{"按分公司", "branch=食品分公司", 1},
+		{"按区域", "region=华南区", 1},
+		{"按项目", "project=北京联通大厦", 1},
+		{"组合", "branch=保安分公司&region=华南区&project=东海中心项目", 1},
+		{"不匹配", "branch=不存在的分公司", 0},
+	}
+	for _, c := range cases {
+		w := env.do(http.MethodGet, "/api/rental/rooms?page=1&pageSize=50&"+c.qs, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: 查询失败 %d %s", c.name, w.Code, w.Body.String())
+		}
+		if got := len(env.items(decodeBody(t, w))); got != c.want {
+			t.Errorf("%s: 期望 %d 间，实际 %d 间", c.name, c.want, got)
+		}
+	}
+}
+
+// TestDormTenantListFiltersByRoomDimension：住宿员工列表按所属房间的分公司/区域/项目筛选。
+func TestDormTenantListFiltersByRoomDimension(t *testing.T) {
+	env := setupEnv(t)
+	roomA := seedDormRoomDim(t, env, "A-101", "食品分公司", "华北一区", "北京联通大厦", 4)
+	roomB := seedDormRoomDim(t, env, "B-201", "保安分公司", "华南区", "东海中心项目", 6)
+	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomA, Name: "食品张三", Active: true})
+	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomB, Name: "保安李四", Active: true})
+
+	cases := []struct {
+		name string
+		qs   string
+		want int
+	}{
+		{"按分公司", "branch=食品分公司", 1},
+		{"按区域", "region=华南区", 1},
+		{"按项目", "project=东海中心项目", 1},
+		{"不匹配", "project=不存在项目", 0},
+	}
+	for _, c := range cases {
+		w := env.do(http.MethodGet, "/api/rental/tenants?page=1&pageSize=50&"+c.qs, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: 查询失败 %d %s", c.name, w.Code, w.Body.String())
+		}
+		if got := len(env.items(decodeBody(t, w))); got != c.want {
+			t.Errorf("%s: 期望 %d 人，实际 %d 人", c.name, c.want, got)
+		}
+	}
+}
+
+// TestDormSummaryGroupsByBranch：宿舍汇总按分公司/区域/项目拆分。
+func TestDormSummaryGroupsByBranch(t *testing.T) {
+	env := setupEnv(t)
+	// 食品分公司：一间房 2 床位，1 人入住，合同月租 6000
+	roomFood := seedDormRoomDim(t, env, "F-101", "食品分公司", "华北一区", "北京联通大厦", 2)
+	leaseFood := Lease{
+		UserID: env.adminID, LedgerID: env.personalLedger,
+		LeaseNo: "HT-FOOD", Branch: "食品分公司", Region: "华北一区", Project: "北京联通大厦",
+		MonthlyRent: 6000, EndDate: "",
+	}
+	if err := env.db.Create(&leaseFood).Error; err != nil {
+		t.Fatalf("seed lease: %v", err)
+	}
+	env.db.Model(&Room{}).Where("id = ?", roomFood).Update("lease_id", leaseFood.ID)
+	bed := seedDormBed(t, env, roomFood, "1号床")
+	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomFood, Name: "食品张三", BedID: bed, Active: true})
+
+	// 保安分公司：一间房 4 床位，2 人入住，合同月租 8000
+	roomSec := seedDormRoomDim(t, env, "S-201", "保安分公司", "华南区", "东海中心项目", 4)
+	leaseSec := Lease{
+		UserID: env.adminID, LedgerID: env.personalLedger,
+		LeaseNo: "HT-SEC", Branch: "保安分公司", Region: "华南区", Project: "东海中心项目",
+		MonthlyRent: 8000, EndDate: "",
+	}
+	if err := env.db.Create(&leaseSec).Error; err != nil {
+		t.Fatalf("seed lease: %v", err)
+	}
+	env.db.Model(&Room{}).Where("id = ?", roomSec).Update("lease_id", leaseSec.ID)
+	bed1 := seedDormBed(t, env, roomSec, "1号床")
+	bed2 := seedDormBed(t, env, roomSec, "2号床")
+	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomSec, Name: "保安李四", BedID: bed1, Active: true})
+	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomSec, Name: "保安王五", BedID: bed2, Active: true})
+
+	w := env.do(http.MethodGet, "/api/rental/dorm/summary?group_by=branch", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("查汇总失败: %d %s", w.Code, w.Body.String())
+	}
+	data := field(t, decodeBody(t, w), "data").(map[string]interface{})
+	groups, ok := data["groups"].([]interface{})
+	if !ok || len(groups) != 2 {
+		t.Fatalf("期望按分公司拆出 2 组，实际 %v", data["groups"])
+	}
+	byKey := map[string]map[string]interface{}{}
+	for _, g := range groups {
+		m := g.(map[string]interface{})
+		byKey[m["key"].(string)] = m
+	}
+	food := byKey["食品分公司"]
+	if food == nil {
+		t.Fatalf("缺少 食品分公司 分组：%v", groups)
+	}
+	if got := num(food["rooms"]); got != 1 {
+		t.Errorf("食品分公司 房间数应为 1，得到 %v", got)
+	}
+	if got := num(food["beds"]); got != 2 {
+		t.Errorf("食品分公司 床位数应为 2，得到 %v", got)
+	}
+	if got := num(food["residents"]); got != 1 {
+		t.Errorf("食品分公司 在住人数应为 1，得到 %v", got)
+	}
+	if got := num(food["monthly_rent"]); got != 6000 {
+		t.Errorf("食品分公司 月租金应为 6000，得到 %v", got)
+	}
+	if got := num(food["per_capita"]); got != 6000 {
+		t.Errorf("食品分公司 人均成本应为 6000，得到 %v", got)
+	}
+	sec := byKey["保安分公司"]
+	if sec == nil {
+		t.Fatalf("缺少 保安分公司 分组：%v", groups)
+	}
+	if got := num(sec["beds"]); got != 4 {
+		t.Errorf("保安分公司 床位数应为 4，得到 %v", got)
+	}
+	if got := num(sec["residents"]); got != 2 {
+		t.Errorf("保安分公司 在住人数应为 2，得到 %v", got)
+	}
+	if got := num(sec["per_capita"]); got != 4000 {
+		t.Errorf("保安分公司 人均成本应为 4000，得到 %v", got)
+	}
+	if got := num(sec["occupancy_rate"]); got != 50 {
+		t.Errorf("保安分公司 入住率应为 50，得到 %v", got)
+	}
+
+	// 不带 group_by 不应返回 groups
+	w = env.do(http.MethodGet, "/api/rental/dorm/summary", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("查汇总失败: %d %s", w.Code, w.Body.String())
+	}
+	if data := field(t, decodeBody(t, w), "data").(map[string]interface{}); data["groups"] != nil {
+		t.Errorf("不带 group_by 时不应返回 groups")
+	}
+}

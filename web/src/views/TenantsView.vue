@@ -25,6 +25,19 @@
           <option value="0">已退租</option>
         </select>
         <RoomCascadeFilters v-model="cascade" :rooms="allRooms" />
+        <!-- 宿舍维度筛选（2026-12-30）：按所属房间的分公司 / 区域 / 项目 -->
+        <select v-model="filterBranch" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="分公司筛选">
+          <option value="">全部分公司</option>
+          <option v-for="b in branchOptions" :key="b" :value="b">{{ b }}</option>
+        </select>
+        <select v-model="filterRegion" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="宿舍区域筛选">
+          <option value="">全部区域</option>
+          <option v-for="r in regionOptions" :key="r" :value="r">{{ r }}</option>
+        </select>
+        <select v-model="filterProject" class="input-field !py-2 !w-auto max-w-[170px]" @change="load(1)" aria-label="宿舍项目筛选">
+          <option value="">全部项目</option>
+          <option v-for="p in projectOptions" :key="p" :value="p">{{ p }}</option>
+        </select>
         <select v-model="filterTag" class="input-field !py-2 !w-auto max-w-[130px]" @change="load(1)">
           <option value="">全部标签</option>
           <option v-for="t in tagOptions" :key="t" :value="t">{{ t }}</option>
@@ -1382,6 +1395,13 @@ const visibleTenantColumnKeys = computed(() => visibleTenantColumns.value.map((c
 const keyword = ref('')
 const active = ref('')
 const cascade = ref<RoomCascadeValue>(emptyRoomCascade())
+// 宿舍维度筛选（2026-12-30）：按所属房间的分公司 / 区域 / 项目
+const filterBranch = ref('')
+const filterRegion = ref('')
+const filterProject = ref('')
+const branchOptions = computed(() => [...new Set(allRooms.value.map((r) => r.branch).filter(Boolean))].sort())
+const regionOptions = computed(() => [...new Set(allRooms.value.map((r) => r.region).filter(Boolean))].sort())
+const projectOptions = computed(() => [...new Set(allRooms.value.map((r) => r.project).filter(Boolean))].sort())
 const roomId = computed(() => cascade.value.roomId)
 const community = computed(() => cascade.value.community)
 const filterTag = ref('')
@@ -1392,15 +1412,18 @@ const tenantsFilterSummary = computed(() =>
   [
     keyword.value ? `“${keyword.value}”` : '未搜索',
     active.value === '1' ? '在租' : active.value === '0' ? '已退租' : '全部状态',
-    community.value || '全部区域',
+    community.value || '全部小区',
     cascade.value.building || '全部楼栋',
     cascade.value.unit || '全部单元',
     cascade.value.floor || '全部楼层',
     roomId.value ? (allRooms.value.find((r) => r.id === roomId.value)?.room_no || '指定房源') : '全部房源',
+    filterBranch.value || '全部分公司',
+    filterRegion.value || '全部区域',
+    filterProject.value || '全部项目',
     filterTag.value ? `#${filterTag.value}` : '全部标签',
   ].join(' · '),
 )
-const tenantsFilterCount = computed(() => (keyword.value ? 1 : 0) + (active.value ? 1 : 0) + roomCascadeFilterCount(cascade.value) + (filterTag.value ? 1 : 0))
+const tenantsFilterCount = computed(() => (keyword.value ? 1 : 0) + (active.value ? 1 : 0) + roomCascadeFilterCount(cascade.value) + (filterTag.value ? 1 : 0) + (filterBranch.value ? 1 : 0) + (filterRegion.value ? 1 : 0) + (filterProject.value ? 1 : 0))
 
 const filterRef = ref<InstanceType<typeof FilterPanel> | null>(null)
 
@@ -1416,6 +1439,9 @@ function resetFilters() {
   keyword.value = ''
   active.value = ''
   filterTag.value = ''
+  filterBranch.value = ''
+  filterRegion.value = ''
+  filterProject.value = ''
   cascade.value = emptyRoomCascade()
   if (Object.keys(route.query).length > 0) {
     void router.replace({ query: {} })
@@ -1470,6 +1496,9 @@ function exportList(fields?: string[]) {
     keyword: keyword.value,
     active: active.value,
     ...roomCascadeParams(cascade.value),
+    branch: filterBranch.value || undefined,
+    region: filterRegion.value || undefined,
+    project: filterProject.value || undefined,
     tag: filterTag.value || undefined,
     ids: selectedIds.value.length ? selectedIds.value.join(',') : undefined,
     fields: fields?.length ? fields : undefined,
@@ -2019,6 +2048,9 @@ async function load(p = page.value) {
       page: p, pageSize, keyword: keyword.value,
       active: active.value,
       ...roomCascadeParams(cascade.value),
+      branch: filterBranch.value || undefined,
+      region: filterRegion.value || undefined,
+      project: filterProject.value || undefined,
       tag: filterTag.value || undefined,
       sort: sortKey.value || undefined,
       order: sortKey.value ? sortOrder.value : undefined,

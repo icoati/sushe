@@ -47,6 +47,55 @@
       </div>
     </div>
 
+    <!-- 按分公司 / 区域 / 项目拆分（2026-12-30） -->
+    <div class="surface rounded-2xl p-4 mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <h3 class="text-sm font-semibold text-foreground">按维度拆分</h3>
+          <p class="text-[11px] text-muted-foreground mt-0.5">按分公司 / 区域 / 项目分别统计床位、在住人数与人均住宿成本</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button
+            v-for="d in breakdownDims"
+            :key="d.key"
+            type="button"
+            class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors"
+            :class="breakdownDim === d.key ? 'bg-brand-500 text-white' : 'text-muted-foreground hover:bg-muted'"
+            @click="setBreakdownDim(d.key)"
+          >{{ d.label }}</button>
+        </div>
+      </div>
+      <div v-if="!summary.groups || !summary.groups.length" class="text-sm text-muted-foreground py-4 text-center">暂无数据</div>
+      <div v-else class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-border text-left text-xs text-muted-foreground">
+              <th class="py-2 px-2 font-medium whitespace-nowrap">{{ breakdownDimLabel }}</th>
+              <th class="py-2 px-2 font-medium text-right whitespace-nowrap">房间</th>
+              <th class="py-2 px-2 font-medium text-right whitespace-nowrap">床位（已住/总）</th>
+              <th class="py-2 px-2 font-medium text-right whitespace-nowrap">在住人数</th>
+              <th class="py-2 px-2 font-medium text-right whitespace-nowrap">月租金</th>
+              <th class="py-2 px-2 font-medium text-right whitespace-nowrap">公司月成本</th>
+              <th class="py-2 px-2 font-medium text-right whitespace-nowrap">人均成本</th>
+              <th class="py-2 px-2 font-medium text-right whitespace-nowrap">入住率</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="g in summary.groups" :key="g.key" class="border-b border-border/60">
+              <td class="py-2 px-2 font-medium whitespace-nowrap">{{ g.key }}</td>
+              <td class="py-2 px-2 text-right tabular-nums">{{ g.rooms }}</td>
+              <td class="py-2 px-2 text-right tabular-nums">{{ g.occupied_beds }}/{{ g.beds }}</td>
+              <td class="py-2 px-2 text-right tabular-nums">{{ g.residents }}</td>
+              <td class="py-2 px-2 text-right tabular-nums">{{ money(g.monthly_rent) }}</td>
+              <td class="py-2 px-2 text-right tabular-nums">{{ money(g.company_cost_monthly) }}</td>
+              <td class="py-2 px-2 text-right tabular-nums font-semibold">{{ money(g.per_capita) }}</td>
+              <td class="py-2 px-2 text-right tabular-nums">{{ g.occupancy_rate.toFixed(1) }}%</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- 合同 / 床位 / 费用项 三个页签 -->
     <div class="flex items-center gap-2 mb-3">
       <button
@@ -62,7 +111,8 @@
     <template v-if="activeTab === 'leases'">
       <FilterPanel :summary="filterSummary" :active-count="activeCount">
         <div class="flex flex-wrap items-center gap-3">
-          <input v-model="keyword" type="search" class="input-field !py-2 !w-[220px]" placeholder="合同编号 / 区域 / 项目 / 地址" @keyup.enter="loadLeases" />
+          <input v-model="keyword" type="search" class="input-field !py-2 !w-[220px]" placeholder="合同编号 / 分公司 / 区域 / 项目 / 地址" @keyup.enter="loadLeases" />
+          <input v-model="branch" type="text" class="input-field !py-2 !w-[140px]" placeholder="分公司" @keyup.enter="loadLeases" />
           <input v-model="region" type="text" class="input-field !py-2 !w-[160px]" placeholder="区域" @keyup.enter="loadLeases" />
           <input v-model="project" type="text" class="input-field !py-2 !w-[160px]" placeholder="项目" @keyup.enter="loadLeases" />
           <button class="btn-brand !py-2" @click="loadLeases">查询</button>
@@ -76,6 +126,7 @@
             <thead>
               <tr class="border-b border-border text-left text-xs text-muted-foreground">
                 <th class="py-2.5 px-3 font-medium whitespace-nowrap">合同编号</th>
+                <th class="py-2.5 px-3 font-medium whitespace-nowrap">分公司</th>
                 <th class="py-2.5 px-3 font-medium whitespace-nowrap">区域 / 项目</th>
                 <th class="py-2.5 px-3 font-medium whitespace-nowrap">地址</th>
                 <th class="py-2.5 px-3 font-medium whitespace-nowrap">租期</th>
@@ -93,6 +144,7 @@
               <tr v-else-if="!leases.length"><td colspan="11" class="py-8 text-center text-muted-foreground">还没有合同，点右上角「新建合同」开始登记</td></tr>
               <tr v-for="l in leases" :key="l.id" class="border-b border-border/60">
                 <td class="py-2.5 px-3 font-medium whitespace-nowrap">{{ l.lease_no }}</td>
+                <td class="py-2.5 px-3 whitespace-nowrap">{{ l.branch || '—' }}</td>
                 <td class="py-2.5 px-3 whitespace-nowrap">
                   <span>{{ l.region || '—' }}</span>
                   <span v-if="l.project" class="text-muted-foreground"> / {{ l.project }}</span>
@@ -246,19 +298,23 @@
             <input v-model="leaseForm.lease_no" type="text" class="input-field" placeholder="如 L-2026-001" />
           </div>
           <div>
-            <label class="text-xs font-semibold text-muted-foreground block mb-1.5">区域</label>
-            <input v-model="leaseForm.region" type="text" class="input-field" placeholder="如 华北一区" />
+            <label class="text-xs font-semibold text-muted-foreground block mb-1.5">分公司</label>
+            <input v-model="leaseForm.branch" type="text" class="input-field" placeholder="如 食品分公司" />
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
+            <label class="text-xs font-semibold text-muted-foreground block mb-1.5">区域</label>
+            <input v-model="leaseForm.region" type="text" class="input-field" placeholder="如 华北一区" />
+          </div>
+          <div>
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">项目名称</label>
             <input v-model="leaseForm.project" type="text" class="input-field" placeholder="如 北京联通大厦" />
           </div>
-          <div>
-            <label class="text-xs font-semibold text-muted-foreground block mb-1.5">出租方</label>
-            <input v-model="leaseForm.landlord" type="text" class="input-field" placeholder="选填" />
-          </div>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-muted-foreground block mb-1.5">出租方</label>
+          <input v-model="leaseForm.landlord" type="text" class="input-field" placeholder="选填" />
         </div>
         <div>
           <label class="text-xs font-semibold text-muted-foreground block mb-1.5">合同地址</label>
@@ -470,8 +526,18 @@ const page = ref(1)
 const pageSize = ref(20)
 const loading = ref(false)
 const keyword = ref('')
+const branch = ref('')
 const region = ref('')
 const project = ref('')
+// 按维度拆分（2026-12-30）：分公司 / 区域 / 项目
+type BreakdownDim = 'branch' | 'region' | 'project'
+const breakdownDims: { key: BreakdownDim; label: string }[] = [
+  { key: 'branch', label: '按分公司' },
+  { key: 'region', label: '按区域' },
+  { key: 'project', label: '按项目' },
+]
+const breakdownDim = ref<BreakdownDim>('region')
+const breakdownDimLabel = computed(() => ({ branch: '分公司', region: '区域', project: '项目' }[breakdownDim.value]))
 const summary = reactive<DormSummary>({
   rooms: 0, beds: 0, occupied_beds: 0, vacant_beds: 0, residents: 0,
   tenants_active: 0, members_active: 0, leases: 0, lease_overdue: 0,
@@ -479,7 +545,7 @@ const summary = reactive<DormSummary>({
   occupancy_rate: 0,
 })
 
-const activeCount = computed(() => (keyword.value ? 1 : 0) + (region.value ? 1 : 0) + (project.value ? 1 : 0))
+const activeCount = computed(() => (keyword.value ? 1 : 0) + (branch.value ? 1 : 0) + (region.value ? 1 : 0) + (project.value ? 1 : 0))
 const filterSummary = computed(() => `共 ${total.value} 份合同`)
 
 async function loadLeases() {
@@ -488,6 +554,7 @@ async function loadLeases() {
     const res = await getLeases({
       page: page.value, pageSize: pageSize.value,
       keyword: keyword.value || undefined,
+      branch: branch.value || undefined,
       region: region.value || undefined,
       project: project.value || undefined,
     })
@@ -503,13 +570,20 @@ async function loadLeases() {
 
 async function loadSummary() {
   try {
-    const res = await getDormSummary()
+    const res = await getDormSummary(breakdownDim.value)
     if (res.data?.code === 0 && res.data.data) Object.assign(summary, res.data.data)
   } catch { /* 汇总失败不影响列表 */ }
 }
 
+function setBreakdownDim(dim: BreakdownDim) {
+  if (breakdownDim.value === dim) return
+  breakdownDim.value = dim
+  void loadSummary()
+}
+
 function resetFilters() {
   keyword.value = ''
+  branch.value = ''
   region.value = ''
   project.value = ''
   page.value = 1
@@ -525,7 +599,7 @@ const showLeaseForm = ref(false)
 const saving = ref(false)
 const leaseError = ref('')
 const leaseForm = reactive({
-  id: 0, lease_no: '', region: '', project: '', address: '',
+  id: 0, lease_no: '', branch: '', region: '', project: '', address: '',
   start_date: '', end_date: '', monthly_rent: 0, deposit: 0,
   agency_fee: 0, agency_fee_cycle: '一次性', signed: false, landlord: '', notes: '',
 })
@@ -534,14 +608,14 @@ function openLeaseForm(l?: LeaseRow) {
   leaseError.value = ''
   if (l) {
     Object.assign(leaseForm, {
-      id: l.id, lease_no: l.lease_no, region: l.region, project: l.project, address: l.address,
+      id: l.id, lease_no: l.lease_no, branch: l.branch || '', region: l.region, project: l.project, address: l.address,
       start_date: l.start_date || '', end_date: l.end_date || '', monthly_rent: l.monthly_rent,
       deposit: l.deposit, agency_fee: l.agency_fee, agency_fee_cycle: l.agency_fee_cycle || '一次性',
       signed: l.signed, landlord: l.landlord || '', notes: l.notes || '',
     })
   } else {
     Object.assign(leaseForm, {
-      id: 0, lease_no: '', region: '', project: '', address: '',
+      id: 0, lease_no: '', branch: '', region: '', project: '', address: '',
       start_date: '', end_date: '', monthly_rent: 0, deposit: 0,
       agency_fee: 0, agency_fee_cycle: '一次性', signed: false, landlord: '', notes: '',
     })

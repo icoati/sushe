@@ -14,6 +14,8 @@ export interface Lease {
   id: number
   ledger_id: number
   lease_no: string
+  /** 分公司（如 食品分公司 / 保安分公司） */
+  branch: string
   region: string
   project: string
   address: string
@@ -70,6 +72,19 @@ export interface CostItem {
   updated_at: string
 }
 
+export interface DormGroupSummary {
+  key: string
+  rooms: number
+  beds: number
+  occupied_beds: number
+  vacant_beds: number
+  residents: number
+  monthly_rent: number
+  company_cost_monthly: number
+  per_capita: number
+  occupancy_rate: number
+}
+
 export interface DormSummary {
   rooms: number
   beds: number
@@ -85,6 +100,8 @@ export interface DormSummary {
   company_cost_monthly: number
   per_capita: number
   occupancy_rate: number
+  /** 按维度拆分的明细（带 group_by 时返回） */
+  groups?: DormGroupSummary[]
 }
 
 /** 费用类型白名单（与后端 dormCostTypes 一致）。 */
@@ -104,7 +121,7 @@ export const DORM_GENDERS = ['男', '女', '混住']
 
 // ---------------- 租赁合同 ----------------
 
-export function getLeases(params: { page?: number; pageSize?: number; keyword?: string; region?: string; project?: string } = {}) {
+export function getLeases(params: { page?: number; pageSize?: number; keyword?: string; branch?: string; region?: string; project?: string } = {}) {
   return request.get('/api/rental/leases', { params: withLedger(params) })
 }
 
@@ -158,6 +175,7 @@ export function deleteCostItem(id: number) {
 
 // ---------------- 汇总 ----------------
 
-export function getDormSummary() {
-  return request.get(withLedgerUrl('/api/rental/dorm/summary'))
+export function getDormSummary(groupBy?: 'branch' | 'region' | 'project') {
+  const q = groupBy ? `?group_by=${groupBy}` : ''
+  return request.get(withLedgerUrl(`/api/rental/dorm/summary${q}`))
 }

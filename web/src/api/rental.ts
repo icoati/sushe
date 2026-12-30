@@ -62,6 +62,10 @@ export type RoomLocationFilters = {
   unit?: string
   floor?: string
   room_id?: number
+  // 宿舍维度筛选（2026-12-30）：分公司 / 区域 / 项目
+  branch?: string
+  region?: string
+  project?: string
 }
 
 export interface Room {
@@ -112,6 +116,8 @@ export interface Room {
   /** 后端返回的最后更新时间（列表可选列，默认隐藏） */
   updated_at?: string
   // ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
+  /** 分公司（如 食品分公司 / 保安分公司） */
+  branch?: string
   /** 区域（大区/片区） */
   region?: string
   /** 项目名称（公司驻地项目） */

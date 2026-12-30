@@ -177,6 +177,8 @@ type Room struct {
 	//   CommuteMinutes / CommuteNote 通勤时间与方式说明
 	//   BedCapacity 床位容量（原表「合计床位」列）
 	//   LeaseID 绑定的租赁合同（见 dorm.go 的 Lease，一份合同可含多间房）
+	//   Branch 分公司（公司宿舍场景：一本账里可能有多家分公司，如 食品/保安）
+	Branch            string  `gorm:"size:64;index" json:"branch"`
 	Region            string  `gorm:"size:64;index" json:"region"`
 	Project           string  `gorm:"size:128;index" json:"project"`
 	GenderRestriction string  `gorm:"size:16" json:"gender_restriction"`

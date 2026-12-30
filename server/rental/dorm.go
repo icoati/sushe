@@ -31,6 +31,7 @@
 package rental
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -57,6 +58,8 @@ type Lease struct {
 
 	// LeaseNo 合同编号/序号（沿用 Excel 台账的「序号」列，唯一性按台账内判定）。
 	LeaseNo string `gorm:"size:64;index" json:"lease_no"`
+	// Branch 分公司（如 食品分公司、保安分公司）；一本账里多分公司时用来分组。
+	Branch string `gorm:"size:64;index" json:"branch"`
 	// Region 区域（大区/片区，如 总部直管、华北一区）。
 	Region string `gorm:"size:64;index" json:"region"`
 	// Project 项目名称（公司驻地项目，如 北京联通大厦、东海中心002项目）。
@@ -366,6 +369,7 @@ type leaseView struct {
 
 type leaseRequest struct {
 	LeaseNo        string  `json:"lease_no"`
+	Branch         string  `json:"branch"`
 	Region         string  `json:"region"`
 	Project        string  `json:"project"`
 	Address        string  `json:"address"`
@@ -382,6 +386,7 @@ type leaseRequest struct {
 
 func validateLeaseRequest(req *leaseRequest) string {
 	req.LeaseNo = strings.TrimSpace(req.LeaseNo)
+	req.Branch = strings.TrimSpace(req.Branch)
 	req.Region = strings.TrimSpace(req.Region)
 	req.Project = strings.TrimSpace(req.Project)
 	req.Address = strings.TrimSpace(req.Address)
@@ -419,8 +424,11 @@ func handleLeaseList(db *gorm.DB) gin.HandlerFunc {
 		}
 		if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
 			like := "%" + keyword + "%"
-			query = query.Where("(lease_no LIKE ? OR region LIKE ? OR project LIKE ? OR address LIKE ? OR landlord LIKE ?)",
-				like, like, like, like, like)
+			query = query.Where("(lease_no LIKE ? OR branch LIKE ? OR region LIKE ? OR project LIKE ? OR address LIKE ? OR landlord LIKE ?)",
+				like, like, like, like, like, like)
+		}
+		if branch := strings.TrimSpace(c.Query("branch")); branch != "" {
+			query = query.Where("branch = ?", branch)
 		}
 		if region := strings.TrimSpace(c.Query("region")); region != "" {
 			query = query.Where("region = ?", region)
@@ -506,7 +514,7 @@ func handleLeaseCreate(db *gorm.DB) gin.HandlerFunc {
 		}
 		lease := Lease{
 			UserID: currentUserID(c), LedgerID: writeLedger,
-			LeaseNo: req.LeaseNo, Region: req.Region, Project: req.Project,
+			LeaseNo: req.LeaseNo, Branch: req.Branch, Region: req.Region, Project: req.Project,
 			Address: req.Address, StartDate: req.StartDate, EndDate: req.EndDate,
 			MonthlyRent: req.MonthlyRent, Deposit: req.Deposit,
 			AgencyFee: req.AgencyFee, AgencyFeeCycle: normalizeDormCycle(req.AgencyFeeCycle),
@@ -556,6 +564,7 @@ func handleLeaseUpdate(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		lease.LeaseNo = req.LeaseNo
+		lease.Branch = req.Branch
 		lease.Region = req.Region
 		lease.Project = req.Project
 		lease.Address = req.Address
@@ -1139,6 +1148,197 @@ type dormSummary struct {
 	CompanyCost  float64 `json:"company_cost_monthly"`
 	PerCapita    float64 `json:"per_capita"`
 	OccupancyRate float64 `json:"occupancy_rate"`
+	// Groups 按维度（分公司/区域/项目）拆分的明细；仅当带 ?group_by= 时返回。
+	Groups []dormGroupSummary `json:"groups,omitempty"`
+}
+
+// dormGroupSummary 按维度拆分的宿舍汇总（口径与 dormSummary 一致）。
+type dormGroupSummary struct {
+	Key           string  `json:"key"`
+	Rooms         int64   `json:"rooms"`
+	Beds          int64   `json:"beds"`
+	OccupiedBeds  int64   `json:"occupied_beds"`
+	VacantBeds    int64   `json:"vacant_beds"`
+	Residents     int64   `json:"residents"`
+	MonthlyRent   float64 `json:"monthly_rent"`
+	CompanyCost   float64 `json:"company_cost_monthly"`
+	PerCapita     float64 `json:"per_capita"`
+	OccupancyRate float64 `json:"occupancy_rate"`
+}
+
+// dormGroupKey 取某一行（房间或合同）在指定维度上的分组名；空值归「未填写」。
+func dormGroupKey(dim, branch, region, project string) string {
+	var v string
+	switch dim {
+	case "branch":
+		v = strings.TrimSpace(branch)
+	case "project":
+		v = strings.TrimSpace(project)
+	default:
+		v = strings.TrimSpace(region)
+	}
+	if v == "" {
+		return "未填写"
+	}
+	return v
+}
+
+// buildDormGroups 按维度把台账里的宿舍数据拆成若干组。
+//
+// 口径：
+//   - 房间/床位/在住人数按**房间**的 branch/region/project 归组；
+//   - 合同月租金按**合同**的 branch/region/project 归组（合同没填时退到它名下房间的分组）；
+//   - 费用项按所属房间归组（只挂合同的按合同分组）；
+//   - 人均成本 = 组内（月租金 + 公司承担且计入人均成本的按月费用项）÷ 组内在住人数。
+func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSummary {
+	if len(ledgerIDs) == 0 {
+		return nil
+	}
+	groups := map[string]*dormGroupSummary{}
+	ensure := func(key string) *dormGroupSummary {
+		g, ok := groups[key]
+		if !ok {
+			g = &dormGroupSummary{Key: key}
+			groups[key] = g
+		}
+		return g
+	}
+
+	// 房间（未归档）
+	var rooms []Room
+	db.Select("id, branch, region, project, bed_capacity, lease_id").
+		Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false).Find(&rooms)
+	roomKey := make(map[uint]string, len(rooms))
+	roomCapacity := make(map[uint]int64, len(rooms))
+	leaseKeyFromRoom := map[uint]string{}
+	for _, r := range rooms {
+		key := dormGroupKey(dim, r.Branch, r.Region, r.Project)
+		roomKey[r.ID] = key
+		roomCapacity[r.ID] = int64(r.BedCapacity)
+		if r.LeaseID > 0 {
+			if _, ok := leaseKeyFromRoom[r.LeaseID]; !ok {
+				leaseKeyFromRoom[r.LeaseID] = key
+			}
+		}
+		ensure(key).Rooms++
+	}
+
+	// 床位：实际建了几个床位，与容量取大
+	type cntRow struct {
+		RoomID uint
+		N      int64
+	}
+	var bedRows []cntRow
+	db.Model(&Bed{}).Select("room_id, count(*) AS n").
+		Where("org_id IN ?", ledgerIDs).Group("room_id").Scan(&bedRows)
+	bedCount := make(map[uint]int64, len(bedRows))
+	for _, r := range bedRows {
+		bedCount[r.RoomID] = r.N
+	}
+	for _, r := range rooms {
+		cap := roomCapacity[r.ID]
+		if bedCount[r.ID] > cap {
+			cap = bedCount[r.ID]
+		}
+		ensure(roomKey[r.ID]).Beds += cap
+	}
+
+	// 在租租户：按房间归组；已占床位去重
+	var tenants []Tenant
+	db.Select("id, room_id, bed_id").Where("org_id IN ? AND active = ?", ledgerIDs, true).Find(&tenants)
+	tenantRoom := make(map[uint]uint, len(tenants))
+	occupied := map[string]map[uint]bool{}
+	for _, t := range tenants {
+		key := roomKey[t.RoomID]
+		if key == "" {
+			key = "未填写"
+		}
+		g := ensure(key)
+		g.Residents++
+		tenantRoom[t.ID] = t.RoomID
+		if t.BedID > 0 {
+			if occupied[key] == nil {
+				occupied[key] = map[uint]bool{}
+			}
+			if !occupied[key][t.BedID] {
+				occupied[key][t.BedID] = true
+				g.OccupiedBeds++
+			}
+		}
+	}
+	// 在住住户成员：按所属租户的房间归组
+	var members []TenantMember
+	db.Select("tenant_id").Where("org_id IN ? AND active = ?", ledgerIDs, true).Find(&members)
+	for _, m := range members {
+		roomID := tenantRoom[m.TenantID]
+		key := roomKey[roomID]
+		if key == "" {
+			key = "未填写"
+		}
+		ensure(key).Residents++
+	}
+
+	// 合同：月租金（未过期）与费用项
+	var leases []Lease
+	db.Where("org_id IN ?", ledgerIDs).Find(&leases)
+	today := time.Now().Format("2006-01-02")
+	for _, l := range leases {
+		key := dormGroupKey(dim, l.Branch, l.Region, l.Project)
+		if key == "未填写" {
+			if k, ok := leaseKeyFromRoom[l.ID]; ok {
+				key = k
+			}
+		}
+		g := ensure(key)
+		if l.EndDate != "" && l.EndDate < today {
+			continue
+		}
+		g.MonthlyRent += l.MonthlyRent
+	}
+	type costRow struct {
+		RoomID  uint
+		LeaseID uint
+		Amount  float64
+		Cycle   string
+		Bearer  string
+	}
+	var costs []costRow
+	db.Model(&CostItem{}).Select("room_id, lease_id, amount, cycle, bearer").
+		Where("org_id IN ? AND include_in_per_capita = ?", ledgerIDs, true).Scan(&costs)
+	for _, c := range costs {
+		if c.Bearer != dormBearerCompany {
+			continue
+		}
+		var key string
+		if c.RoomID > 0 {
+			key = roomKey[c.RoomID]
+		}
+		if key == "" && c.LeaseID > 0 {
+			key = leaseKeyFromRoom[c.LeaseID]
+		}
+		if key == "" {
+			key = "未填写"
+		}
+		ensure(key).CompanyCost += c.Amount * dormCycleMonthlyFactor(c.Cycle)
+	}
+
+	out := make([]dormGroupSummary, 0, len(groups))
+	for _, g := range groups {
+		g.CompanyCost += g.MonthlyRent
+		if g.Residents > 0 {
+			g.PerCapita = round2(g.CompanyCost / float64(g.Residents))
+		}
+		if g.Beds > 0 {
+			g.OccupancyRate = float64(g.OccupiedBeds) * 100 / float64(g.Beds)
+		}
+		g.VacantBeds = g.Beds - g.OccupiedBeds
+		if g.VacantBeds < 0 {
+			g.VacantBeds = 0
+		}
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
 }
 
 func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
@@ -1246,6 +1446,10 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 		summary.CompanyCost += summary.MonthlyRent
 		if summary.Residents > 0 {
 			summary.PerCapita = summary.CompanyCost / float64(summary.Residents)
+		}
+		// 2026-12-30：按分公司/区域/项目拆分（?group_by=branch|region|project）
+		if dim := strings.TrimSpace(c.Query("group_by")); dim == "branch" || dim == "region" || dim == "project" {
+			summary.Groups = buildDormGroups(db, ledgerIDs, dim)
 		}
 		response.Success(c, summary)
 	}

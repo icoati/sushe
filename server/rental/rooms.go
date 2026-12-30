@@ -118,6 +118,7 @@ type roomRequest struct {
 	// ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
 	// 对应公司原 Excel 台账的「区域 / 项目名称 / 男女宿舍 / 几居室 /
 	// 距项目距离 / 通勤时间 / 合计床位」等列，全部选填。
+	Branch            string  `json:"branch"`
 	Region            string  `json:"region"`
 	Project           string  `json:"project"`
 	GenderRestriction string  `json:"gender_restriction"`
@@ -812,6 +813,7 @@ func applyRoomRequest(room *Room, req *roomRequest) {
 	room.LandlordPhone = strings.TrimSpace(req.LandlordPhone)
 	room.Notes = req.Notes
 	// 宿舍管理扩展（2026-12-29）：区域/项目/房型/床位容量等原样落库。
+	room.Branch = strings.TrimSpace(req.Branch)
 	room.Region = strings.TrimSpace(req.Region)
 	room.Project = strings.TrimSpace(req.Project)
 	room.GenderRestriction = strings.TrimSpace(req.GenderRestriction)
