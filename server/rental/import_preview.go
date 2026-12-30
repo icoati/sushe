@@ -939,6 +939,18 @@ func previewRoomRow(db *gorm.DB, ledgerID uint, rec []string, seen map[string]in
 			row.Errors = append(row.Errors, msg)
 		}
 	}
+	// 住宿员工（2026-12-30）：随房源一并登记，预览里提示人数；姓名超长报错
+	staffNames := splitImportStaffNames(get("住宿员工"))
+	staffOK := true
+	for _, name := range staffNames {
+		if len([]rune(name)) > 64 {
+			row.Errors = append(row.Errors, "住宿员工姓名不能超过 64 个字："+name)
+			staffOK = false
+		}
+	}
+	if staffOK && len(staffNames) > 0 {
+		row.Warnings = append(row.Warnings, fmt.Sprintf("将同时登记住宿员工 %d 人（同名在住员工自动跳过，床位自动分配）", len(staffNames)))
+	}
 	if v := get("定位地址"); len([]rune(v)) > 200 {
 		row.Errors = append(row.Errors, "定位地址不能超过 200 字")
 	}

@@ -671,8 +671,9 @@ func TestDormSummaryGroupsByBranch(t *testing.T) {
 }
 
 // TestDormRoomImportTemplate 房源导入模板改为宿舍字段（2026-12-30）：
-// 模板表头与宿舍房源表单一致（含 项目名称/宿舍负责人/月租金/起租期/是否签订合同 等），
-// 不再出现旧计费列；按模板导入能把这些宿舍字段落库，非法性别/日期倒挂整行报错。
+// 模板表头与宿舍房源表单一致（含 项目名称/宿舍负责人/住宿员工/月租金/起租期/是否签订合同 等），
+// 不再出现旧计费列；按模板导入能把这些宿舍字段落库，并把「住宿员工」一列的人一并登记、
+// 自动分配床位（重复导入幂等）；非法性别/日期倒挂整行报错。
 func TestDormRoomImportTemplate(t *testing.T) {
 	env := setupEnv(t)
 
@@ -684,7 +685,7 @@ func TestDormRoomImportTemplate(t *testing.T) {
 	body := strings.TrimPrefix(w.Body.String(), "\ufeff")
 	lines := strings.Split(strings.TrimSpace(body), "\n")
 	header := strings.TrimSpace(lines[0])
-	for _, col := range []string{"房号", "项目名称", "分公司", "区域", "宿舍负责人", "性别限制", "房间类型", "床位数量", "起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方"} {
+	for _, col := range []string{"房号", "项目名称", "分公司", "区域", "宿舍负责人", "性别限制", "房间类型", "床位数量", "住宿员工", "起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方"} {
 		if !strings.Contains(header, col) {
 			t.Errorf("房源导入模板缺少宿舍列 %q，表头=%s", col, header)
 		}
@@ -695,16 +696,28 @@ func TestDormRoomImportTemplate(t *testing.T) {
 		}
 	}
 
-	// 2) 按新模板导入一行宿舍数据
+	// 按列名组装一行（列顺序变动不影响测试）
+	roomRow := func(vals map[string]string) string {
+		cells := make([]string, dormRoomColumnCount)
+		for i, col := range roomColumns[:dormRoomColumnCount] {
+			cells[i] = vals[col]
+		}
+		return strings.Join(cells, ",")
+	}
 	newHeader := strings.Join(roomColumns[:dormRoomColumnCount], ",")
-	row := strings.Join([]string{
-		"101", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "1栋", "1单元", "3",
-		"陈珍珍", "女", "女生宿舍", "复式/三室一厅二卫",
-		"5.5", "40", "公交40min", "12",
-		"2026-01-01", "2026-12-31", "13320", "1000", "13000", "一次性", "是", "某物业",
-		"北京市西城区白纸坊西街22号", "150", "小区住宅", "测试导入",
-	}, ",")
-	w = importRoomsCSVBody(env, newHeader+"\n"+row+"\n")
+	base := map[string]string{
+		"房号": "101", "项目名称": "北京联通大厦", "分公司": "东光股份", "区域": "总部直管", "小区": "北京联通大厦",
+		"楼栋": "1栋", "单元": "1单元", "楼层": "3",
+		"宿舍负责人": "陈珍珍", "性别限制": "女", "房间类型": "女生宿舍", "几居室": "复式/三室一厅二卫",
+		"距项目距离(km)": "5.5", "通勤时间(分钟)": "40", "通勤方式说明": "公交40min", "床位数量": "3",
+		"住宿员工": "陈珍珍、张玉坤、王舒情",
+		"起租期": "2026-01-01", "到期日": "2026-12-31", "月租金": "13320", "押金": "1000", "中介费": "13000",
+		"中介费周期": "一次性", "是否签订合同": "是", "出租方": "某物业",
+		"定位地址": "北京市西城区白纸坊西街22号", "面积(㎡)": "150", "房源类型": "小区住宅", "备注": "测试导入",
+	}
+
+	// 2) 按新模板导入一行宿舍数据（带住宿员工）
+	w = importRoomsCSVBody(env, newHeader+"\n"+roomRow(base)+"\n")
 	if w.Code != http.StatusOK {
 		t.Fatalf("import dorm room: %d %s", w.Code, w.Body.String())
 	}
@@ -714,31 +727,87 @@ func TestDormRoomImportTemplate(t *testing.T) {
 	r := findImportedRoom(t, env, "北京联通大厦", "101")
 	if r.Project != "北京联通大厦" || r.Branch != "东光股份" || r.Region != "总部直管" || r.ManagerName != "陈珍珍" ||
 		r.GenderRestriction != dormGenderFemale || r.RoomType != "女生宿舍" || r.Layout != "复式/三室一厅二卫" ||
-		r.DistanceKM != 5.5 || r.CommuteMinutes != 40 || r.CommuteNote != "公交40min" || r.BedCapacity != 12 ||
+		r.DistanceKM != 5.5 || r.CommuteMinutes != 40 || r.CommuteNote != "公交40min" || r.BedCapacity != 3 ||
 		r.StartDate != "2026-01-01" || r.EndDate != "2026-12-31" || r.MonthlyRent != 13320 || r.Deposit != 1000 ||
 		r.AgencyFee != 13000 || r.AgencyFeeCycle != dormCycleOnce || !r.Signed || r.Landlord != "某物业" ||
 		r.Address != "北京市西城区白纸坊西街22号" || r.AreaSize != 150 || r.HouseType != roomHouseTypeEstate {
 		t.Fatalf("宿舍字段导入落库不对：%#v", r)
 	}
+	// 住宿员工：3 人已登记、各占一张床（床位自动创建/分配）
+	var staff []Tenant
+	env.db.Where("room_id = ? AND active = ?", r.ID, true).Order("id ASC").Find(&staff)
+	if len(staff) != 3 {
+		t.Fatalf("应登记 3 名住宿员工，实际 %d", len(staff))
+	}
+	names := []string{}
+	bedSeen := map[uint]bool{}
+	for _, tn := range staff {
+		names = append(names, tn.Name)
+		if tn.BedID == 0 || bedSeen[tn.BedID] {
+			t.Fatalf("员工 %s 未分配床位或床位重复：bed_id=%d", tn.Name, tn.BedID)
+		}
+		bedSeen[tn.BedID] = true
+		if tn.MoveInDate != "2026-01-01" || tn.CheckInDate != "2026-01-01" {
+			t.Errorf("员工 %s 入住日期应取起租期，得到 %q/%q", tn.Name, tn.MoveInDate, tn.CheckInDate)
+		}
+	}
+	if strings.Join(names, ",") != "陈珍珍,张玉坤,王舒情" {
+		t.Fatalf("住宿员工名单不对：%v", names)
+	}
+	// 重复导入同一行：房间走更新、员工同名跳过不重复
+	w = importRoomsCSVBody(env, newHeader+"\n"+roomRow(base)+"\n")
+	if w.Code != http.StatusOK {
+		t.Fatalf("re-import: %d %s", w.Code, w.Body.String())
+	}
+	if res := field(t, decodeBody(t, w), "data").(map[string]interface{}); res["updated"].(float64) != 1 {
+		t.Fatalf("重复导入应更新 1 间，实际 %v", res)
+	}
+	var staffCount int64
+	env.db.Model(&Tenant{}).Where("room_id = ? AND active = ?", r.ID, true).Count(&staffCount)
+	if staffCount != 3 {
+		t.Fatalf("重复导入不应重复建人，实际 %d 人", staffCount)
+	}
 
 	// 3) 非法值整行报错：性别非法、到期日早于起租期
-	badGender := strings.Join([]string{
-		"102", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "1栋", "1单元", "3",
-		"陈珍珍", "未知", "女生宿舍", "", "", "", "", "12",
-		"2026-01-01", "2026-12-31", "13320", "0", "0", "一次性", "是", "",
-		"", "", "小区住宅", "",
-	}, ",")
-	badDate := strings.Join([]string{
-		"103", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "1栋", "1单元", "3",
-		"陈珍珍", "女", "女生宿舍", "", "", "", "", "12",
-		"2026-12-31", "2026-01-01", "13320", "0", "0", "一次性", "是", "",
-		"", "", "小区住宅", "",
-	}, ",")
-	w = importRoomsCSVBody(env, newHeader+"\n"+badGender+"\n"+badDate+"\n")
+	badGender := map[string]string{}
+	for k, v := range base {
+		badGender[k] = v
+	}
+	badGender["房号"] = "102"
+	badGender["住宿员工"] = ""
+	badGender["性别限制"] = "未知"
+	badDate := map[string]string{}
+	for k, v := range base {
+		badDate[k] = v
+	}
+	badDate["房号"] = "103"
+	badDate["住宿员工"] = ""
+	badDate["起租期"] = "2026-12-31"
+	badDate["到期日"] = "2026-01-01"
+	w = importRoomsCSVBody(env, newHeader+"\n"+roomRow(badGender)+"\n"+roomRow(badDate)+"\n")
 	if w.Code != http.StatusOK {
 		t.Fatalf("import bad rows: %d %s", w.Code, w.Body.String())
 	}
 	if res := field(t, decodeBody(t, w), "data").(map[string]interface{}); res["created"].(float64) != 0 || res["failed"].(float64) != 2 {
 		t.Fatalf("非法行应全部失败（created=0, failed=2），实际 %v", res)
+	}
+}
+
+// TestDormSplitImportStaffNames：住宿员工名单支持顿号/中英文逗号/分号/空白分隔并去重。
+func TestDormSplitImportStaffNames(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"陈珍珍、张玉坤、王舒情", "陈珍珍|张玉坤|王舒情"},
+		{"陈珍珍, 张玉坤，王舒情; 李四；李四", "陈珍珍|张玉坤|王舒情|李四"},
+		{" 陈珍珍 / 张玉坤 ", "陈珍珍|张玉坤"},
+		{"", ""},
+		{"阿依古丽·买买提、张三", "阿依古丽·买买提|张三"},
+	}
+	for _, c := range cases {
+		if got := strings.Join(splitImportStaffNames(c.raw), "|"); got != c.want {
+			t.Errorf("splitImportStaffNames(%q) = %q，期望 %q", c.raw, got, c.want)
+		}
 	}
 }

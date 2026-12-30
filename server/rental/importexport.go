@@ -1031,7 +1031,7 @@ var roomColumns = [...]string{
 	// ---- 宿舍房源字段（模板顺序即此顺序）----
 	"房号", "项目名称", "分公司", "区域", "小区", "楼栋", "单元", "楼层",
 	"宿舍负责人", "性别限制", "房间类型", "几居室",
-	"距项目距离(km)", "通勤时间(分钟)", "通勤方式说明", "床位数量",
+	"距项目距离(km)", "通勤时间(分钟)", "通勤方式说明", "床位数量", "住宿员工",
 	"起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方",
 	"定位地址", "面积(㎡)", "房源类型", "备注",
 	// ---- 兼容旧模板 / 旧导出的计费列（宿舍界面隐藏，导入仍认、导出仍带）----
@@ -1040,7 +1040,7 @@ var roomColumns = [...]string{
 }
 
 // dormRoomColumnCount 下载模板里输出的列数（只含宿舍字段，不含末尾的旧计费列）。
-const dormRoomColumnCount = 28
+const dormRoomColumnCount = 29
 
 // roomColumnIndex 模板列名 → 在 roomColumns 中的下标（记录已由 mapImportRecords
 // 按模板列序重排，按列名取值即可，不依赖下标顺序）。
@@ -1119,14 +1119,14 @@ func handleRoomTemplate(db *gorm.DB) gin.HandlerFunc {
 			[]string{
 				"01号宿舍", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "", "", "",
 				"陈珍珍", "女", "女生宿舍", "复式/三室一厅二卫",
-				"5.5", "40", "公交40min左右", "12",
+				"5.5", "40", "公交40min左右", "12", "陈珍珍、张玉坤、王舒情",
 				"2026-01-01", "2026-12-31", "13320", "0", "13000", "一次性", "是", "某物业",
 				"北京市西城区白纸坊西街22号都市晴园1615", "150", "小区住宅", "示例行，可删除",
 			},
 			[]string{
 				"02号宿舍", "雄安移动", "易食客", "雄安容东", "雄安移动", "", "", "",
 				"杜长荣", "男", "男生宿舍", "3居室",
-				"7.3", "27", "骑行27min", "5",
+				"7.3", "27", "骑行27min", "5", "杜长荣、段斌辉、陈松",
 				"2025-10-25", "2026-10-24", "1400", "1000", "0", "一次性", "是", "",
 				"国兴园2-4-202", "90", "小区住宅", "空置1个床位",
 			},
@@ -1511,6 +1511,14 @@ func importRoomRow(db *gorm.DB, c *gin.Context, rec []string, slots roomSlots, s
 	if signedRaw != "" {
 		room.Signed = signed
 	}
+	// 住宿员工（2026-12-30 用户要求：房源导入直接带住宿员工）：多个用顿号/逗号/分号/空格分隔。
+	// 房源落库后逐个登记为在住员工并自动分配床位（同名在住员工自动跳过，重复导入幂等）。
+	staffNames := splitImportStaffNames(get("住宿员工"))
+	for _, name := range staffNames {
+		if len([]rune(name)) > 64 {
+			return false, "住宿员工姓名不能超过 64 个字：" + name
+		}
+	}
 	room.DistanceKM = mergeRoomNumber(room.DistanceKM, dormVals[0], dormSet[0], isNew)
 	room.CommuteMinutes = int(mergeRoomNumber(float64(room.CommuteMinutes), dormVals[1], dormSet[1], isNew))
 	room.BedCapacity = int(mergeRoomNumber(float64(room.BedCapacity), dormVals[2], dormSet[2], isNew))
@@ -1533,7 +1541,114 @@ func importRoomRow(db *gorm.DB, c *gin.Context, rec []string, slots roomSlots, s
 			return false, "更新房源失败"
 		}
 	}
+	// 住宿员工：随房源一并登记（已存在的同名在住员工跳过，不重复建人）
+	if len(staffNames) > 0 {
+		if msg := importRoomStaff(db, &room, staffNames); msg != "" {
+			return false, msg
+		}
+	}
 	return isNew, ""
+}
+
+// splitImportStaffNames 拆分「住宿员工」单元格：支持顿号、中英文逗号、分号、斜杠与空白分隔，
+// 去空去重（保持原顺序）。一个人名里可能带间隔号「·」，不作为分隔符。
+func splitImportStaffNames(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case '、', ',', '，', ';', '；', '/', '／', ' ', '\t', '\n', '\r', '　':
+			return true
+		}
+		return false
+	})
+	seen := make(map[string]bool, len(fields))
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		f = strings.TrimSpace(f)
+		if f == "" || seen[f] {
+			continue
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	return out
+}
+
+// importRoomStaff 把「住宿员工」名单登记为房源的在住员工并自动分配床位：
+//   - 同房已有同名在住员工 → 跳过（重复导入幂等）；
+//   - 床位：优先占用该房现有空床（未被在住员工占用的床位，按床位 id 升序），
+//     床位不够时自动补建「N号床」并绑定；床位容量小于实际床位数时同步把容量调大；
+//   - 入住日期取房源起租期（没填则留空）。
+// 返回空串表示成功，否则是整行报错原因。
+func importRoomStaff(db *gorm.DB, room *Room, names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	// 该房现有在住员工：先占住的床位集合 + 已有姓名集合（同名跳过）
+	activeTenants := make([]Tenant, 0)
+	db.Select("id, name, bed_id").Where("room_id = ? AND org_id = ? AND active = ?", room.ID, room.LedgerID, true).
+		Find(&activeTenants)
+	existingNames := make(map[string]bool, len(activeTenants))
+	occupiedBeds := make(map[uint]bool)
+	for _, t := range activeTenants {
+		existingNames[strings.TrimSpace(t.Name)] = true
+		if t.BedID > 0 {
+			occupiedBeds[t.BedID] = true
+		}
+	}
+	beds := make([]Bed, 0)
+	db.Where("room_id = ? AND org_id = ?", room.ID, room.LedgerID).Order("id ASC").Find(&beds)
+	freeBeds := make([]uint, 0, len(beds))
+	for _, b := range beds {
+		if !occupiedBeds[b.ID] {
+			freeBeds = append(freeBeds, b.ID)
+		}
+	}
+	nextBedNo := len(beds) + 1
+	for _, name := range names {
+		if existingNames[name] {
+			continue
+		}
+		bedID := uint(0)
+		if len(freeBeds) > 0 {
+			bedID = freeBeds[0]
+			freeBeds = freeBeds[1:]
+		} else {
+			// 没有空床了：自动补建一张床位并绑定（与「新增床位」接口同口径，容量不够就调大）
+			bed := Bed{
+				UserID: room.UserID, LedgerID: room.LedgerID, RoomID: room.ID,
+				BedNo: fmt.Sprintf("%d号床", nextBedNo), Status: bedStatusAvailable,
+			}
+			if err := db.Create(&bed).Error; err != nil {
+				return "自动创建床位失败：" + name
+			}
+			nextBedNo++
+			bedID = bed.ID
+		}
+		tn := Tenant{
+			UserID: room.UserID, LedgerID: room.LedgerID, RoomID: room.ID,
+			Name: name, BedID: bedID, Active: true,
+			MoveInDate: room.StartDate, CheckInDate: room.StartDate,
+			Notes: "随房源导入",
+		}
+		if err := db.Create(&tn).Error; err != nil {
+			return "登记住宿员工失败：" + name
+		}
+		existingNames[name] = true
+	}
+	// 实际床位数超过登记容量时把容量调大（与新增床位接口同口径）
+	var totalBeds int64
+	db.Model(&Bed{}).Where("room_id = ? AND org_id = ?", room.ID, room.LedgerID).Count(&totalBeds)
+	if int(totalBeds) > room.BedCapacity {
+		room.BedCapacity = int(totalBeds)
+		if err := db.Model(&Room{}).Where("id = ?", room.ID).Update("bed_capacity", room.BedCapacity).Error; err != nil {
+			return "更新床位数量失败"
+		}
+	}
+	return ""
 }
 
 // parseRoomNumber 解析房源 CSV 的数字单元格：空单元格返回 set=false；
