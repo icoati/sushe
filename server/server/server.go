@@ -505,7 +505,11 @@ func verifyUpgradeGuardSnapshotFile(snapshotPath, wantSHA256 string) error {
 	if absErr != nil {
 		return fmt.Errorf("解析升级前快照路径失败: %w", absErr)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(absSnapshot)}).String() + "?mode=ro"
+	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(absSnapshot)}
+	if !strings.HasPrefix(u.Path, "/") {
+		u.Path = "/" + u.Path // Windows 盘符路径补前导斜杠，见 backup/upgrade_snapshot.go 同名处理
+	}
+	dsn := u.String() + "?mode=ro"
 	probe, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return fmt.Errorf("打开升级前快照失败: %w", err)
@@ -647,7 +651,11 @@ func countUpgradeTablesFromSnapshot(snapshotPath string) (map[string]int64, erro
 	if err != nil {
 		return nil, fmt.Errorf("解析升级前快照路径失败: %w", err)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(absSnapshot)}).String() + "?mode=ro&_pragma=query_only(ON)"
+	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(absSnapshot)}
+	if !strings.HasPrefix(u.Path, "/") {
+		u.Path = "/" + u.Path
+	}
+	dsn := u.String() + "?mode=ro&_pragma=query_only(ON)"
 	probe, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("打开升级数据库快照失败: %w", err)

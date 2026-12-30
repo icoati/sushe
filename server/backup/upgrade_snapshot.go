@@ -431,6 +431,12 @@ func validateUpgradeSQLite(path string) error {
 		return err
 	}
 	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	// Windows 盘符路径（C:/...）没有前导斜杠，直接拼会得到 file://C:/... ——
+	// sqlite 驱动把 C: 当 host（authority）而报 invalid uri authority: C:。
+	// 统一补成 /C:/... 的 file URI 形式（与 backup.ValidateSQLiteDatabase 一致）。
+	if !strings.HasPrefix(u.Path, "/") {
+		u.Path = "/" + u.Path
+	}
 	probe, err := sql.Open("sqlite3", u.String()+"?mode=ro&_pragma=query_only(ON)")
 	if err != nil {
 		return fmt.Errorf("打开升级数据库快照失败: %w", err)
