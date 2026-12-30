@@ -420,9 +420,12 @@ var roomExportColumns = [...]string{
 	// 2026-12-16「其他列表导出也核对」追加列：列表里有但导出没有的字段
 	// （在租租户、房源状态、标签、房东、介绍费、峰谷电价/表底、照片数）。
 	// 追加在末尾不影响按表头名识别的房源导入（多余列忽略）。
-	"在租租户", "房源状态", "标签", "房东姓名", "房东联系电话",
+	"在住人员", "房源状态", "标签", "房东姓名", "房东联系电话",
 	"介绍费方式", "介绍费金额", "峰谷分时", "峰时电价", "谷时电价",
 	"峰时电表底数", "谷时电表底数", "房源照片数",
+	// 2026-12-30：公司宿舍口径，房源带一位「宿舍负责人」（替代原「在租租户」列的含义）；
+	// 房源级租赁信息（月租金 / 起租期 / 到期日）也一并导出，便于和 Excel 台账核对。
+	"宿舍负责人", "月租金", "起租期", "到期日",
 }
 
 // handleRoomsExport 导出房源列表。
@@ -515,6 +518,9 @@ func handleRoomsExport(db *gorm.DB) gin.HandlerFunc {
 				billExportBoolLabel(r.ElecTou), formatter.exportAmount(r.ElecPeakPrice), formatter.exportAmount(r.ElecValleyPrice),
 				formatter.exportReading(meterKindElectric, r.InitialElecPeak), formatter.exportReading(meterKindElectric, r.InitialElecValley),
 				strconv.FormatInt(view.PhotoCount, 10),
+				r.ManagerName,
+				formatter.exportAmount(roomEffectiveRent(r)),
+				r.StartDate, r.EndDate,
 			})
 		}
 		writeExportRows(c, rows, "租房管理-房源", c.Query("format"))

@@ -257,7 +257,7 @@ func TestDormRoomContractFields(t *testing.T) {
 	w := env.do(http.MethodPost, "/api/rental/rooms?ledger_id=1", map[string]interface{}{
 		"room_no": "HT-001", "monthly_rent": 12000, "deposit": 2000, "agency_fee": 600,
 		"agency_fee_cycle": "一次性", "signed": true, "landlord": "某物业",
-		"start_date": "2026-01-01", "end_date": "2026-12-31",
+		"start_date": "2026-01-01", "end_date": "2026-12-31", "manager_name": "陈珍珍",
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("建房失败: %d %s", w.Code, w.Body.String())
@@ -265,6 +265,9 @@ func TestDormRoomContractFields(t *testing.T) {
 	data := field(t, decodeBody(t, w), "data").(map[string]interface{})
 	if num(data["monthly_rent"]) != 12000 || data["signed"] != true || data["start_date"] != "2026-01-01" {
 		t.Fatalf("房源租赁信息未正确落库：%v", data)
+	}
+	if data["manager_name"] != "陈珍珍" {
+		t.Fatalf("宿舍负责人未正确落库：%v", data["manager_name"])
 	}
 
 	// 到期日早于起租期 → 400

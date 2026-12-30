@@ -128,6 +128,7 @@ type roomRequest struct {
 	CommuteMinutes    int     `json:"commute_minutes"`
 	CommuteNote       string  `json:"commute_note"`
 	BedCapacity       int     `json:"bed_capacity"`
+	ManagerName       string  `json:"manager_name"`
 	// ---- 房源级租赁信息（2026-12-30：以房源为合同单位）----
 	StartDate      string  `json:"start_date"`
 	EndDate        string  `json:"end_date"`
@@ -263,6 +264,8 @@ func handleRoomList(db *gorm.DB) gin.HandlerFunc {
 			"building":               "building",
 			"house_type":             "house_type",
 			"default_rent":           "default_rent",
+			// 月租金列按房源级月租金排序（没填回落默认租金），与列表显示口径一致
+			"monthly_rent":           "COALESCE(NULLIF(monthly_rent, 0), default_rent)",
 			"default_sanitation_fee": "default_sanitation_fee",
 			"default_management_fee": "default_management_fee",
 			"elec_price":             "elec_price",
@@ -785,6 +788,9 @@ func validateRoomRequest(req *roomRequest) string {
 	if req.BedCapacity < 0 {
 		return "床位数量不能为负数"
 	}
+	if len([]rune(strings.TrimSpace(req.ManagerName))) > 64 {
+		return "宿舍负责人不能超过 64 个字"
+	}
 	switch strings.TrimSpace(req.GenderRestriction) {
 	case "", dormGenderMale, dormGenderFemale, dormGenderMixed:
 	default:
@@ -855,6 +861,7 @@ func applyRoomRequest(room *Room, req *roomRequest) {
 	room.CommuteMinutes = req.CommuteMinutes
 	room.CommuteNote = strings.TrimSpace(req.CommuteNote)
 	room.BedCapacity = req.BedCapacity
+	room.ManagerName = strings.TrimSpace(req.ManagerName)
 	// 房源级租赁信息（2026-12-30：以房源为合同单位）
 	room.StartDate = strings.TrimSpace(req.StartDate)
 	room.EndDate = strings.TrimSpace(req.EndDate)

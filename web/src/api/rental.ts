@@ -136,6 +136,8 @@ export interface Room {
   commute_note?: string
   /** 床位容量 */
   bed_capacity?: number
+  /** 宿舍负责人（2026-12-30：公司宿舍不叫「在租租户」，每间房记一位负责人/宿管） */
+  manager_name?: string
   // ---- 房源级租赁信息（2026-12-30：员工宿舍以房源为合同单位）----
   /** 起租期（YYYY-MM-DD） */
   start_date?: string

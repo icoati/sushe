@@ -126,8 +126,8 @@
                 楼层
                 <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整楼层列宽" @pointerdown="startResize($event, 'floor')" @keydown="resizeKeydown($event, 'floor')" @dblclick.stop="resetColumn('floor')" @click.stop></span>
               </th>
-              <th v-if="isVisible('rent')" class="relative py-3 px-4 font-medium text-right" :aria-sort="sortAria('default_rent')">
-                <button type="button" class="inline-flex items-center gap-1 w-full justify-end hover:text-foreground" @click="toggleSort('default_rent')">月租金（元）<span class="text-[10px]">{{ sortMark('default_rent') }}</span></button>
+              <th v-if="isVisible('rent')" class="relative py-3 px-4 font-medium text-right" :aria-sort="sortAria('monthly_rent')">
+                <button type="button" class="inline-flex items-center gap-1 w-full justify-end hover:text-foreground" @click="toggleSort('monthly_rent')">月租金（元）<span class="text-[10px]">{{ sortMark('monthly_rent') }}</span></button>
                 <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整月租金列宽" @pointerdown="startResize($event, 'rent')" @keydown="resizeKeydown($event, 'rent')" @dblclick.stop="resetColumn('rent')" @click.stop></span>
               </th>
               <th v-if="isVisible('sanitation')" class="relative py-3 px-4 font-medium text-right" :aria-sort="sortAria('default_sanitation_fee')">
@@ -152,8 +152,8 @@
                 <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整计费与缴费列宽" @pointerdown="startResize($event, 'billing')" @keydown="resizeKeydown($event, 'billing')" @dblclick.stop="resetColumn('billing')" @click.stop></span>
               </th>
               <th v-if="isVisible('tenants')" class="relative py-3 px-4 font-medium">
-                在租租户
-                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整在租租户列宽" @pointerdown="startResize($event, 'tenants')" @keydown="resizeKeydown($event, 'tenants')" @dblclick.stop="resetColumn('tenants')" @click.stop></span>
+                宿舍负责人
+                <span class="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand-500/30 focus:bg-brand-500/40" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整宿舍负责人列宽" @pointerdown="startResize($event, 'tenants')" @keydown="resizeKeydown($event, 'tenants')" @dblclick.stop="resetColumn('tenants')" @click.stop></span>
               </th>
               <th v-if="isVisible('beds')" class="relative py-3 px-4 font-medium whitespace-nowrap">
                 床位
@@ -203,19 +203,19 @@
               <td v-if="isVisible('building')" class="py-3 px-4 text-muted-foreground whitespace-nowrap" :title="r.building || ''">{{ r.building || '—' }}</td>
               <td v-if="isVisible('unit')" class="py-3 px-4 text-muted-foreground whitespace-nowrap" :title="r.unit || ''">{{ r.unit || '—' }}</td>
               <td v-if="isVisible('floor')" class="py-3 px-4 text-muted-foreground whitespace-nowrap" :title="r.floor || ''">{{ r.floor || '—' }}</td>
-              <td v-if="isVisible('rent')" class="py-3 px-4 text-right tabular-nums">{{ fmtMoney(r.default_rent) }}</td>
+              <td v-if="isVisible('rent')" class="py-3 px-4 text-right tabular-nums">{{ fmtMoney(monthlyRentOf(r)) }}</td>
               <td v-if="isVisible('sanitation')" class="py-3 px-4 text-right tabular-nums">{{ fmtMoney(r.default_sanitation_fee) }}</td>
               <td v-if="isVisible('management')" class="py-3 px-4 text-right tabular-nums">{{ fmtMoney(r.default_management_fee) }}</td>
               <td v-if="isVisible('price')" class="py-3 px-4 text-muted-foreground text-xs whitespace-nowrap" :title="priceText(r)">{{ priceText(r) }}</td>
               <td v-if="isVisible('meters')" class="py-3 px-4 text-muted-foreground text-xs whitespace-nowrap" :title="meterBaseText(r)">{{ meterBaseText(r) }}</td>
               <td v-if="isVisible('billing')" class="py-3 px-4 text-muted-foreground text-xs">{{ roomBillingSummary(r.billing) }}</td>
               <td v-if="isVisible('tenants')" class="py-3 px-4">
-                <template v-if="r.current_tenants.length">
-                  <span class="badge bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 mr-1 max-w-full break-words whitespace-normal" :title="r.current_tenants.map((t) => t.name).join('、')">
-                    {{ r.current_tenants.map((t) => t.name).join('、') }}
-                  </span>
-                </template>
-                <span v-else class="badge bg-muted text-muted-foreground">空闲</span>
+                <span
+                  v-if="r.manager_name"
+                  class="badge bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 max-w-full break-words whitespace-normal"
+                  :title="r.current_tenants.length ? '在住人员：' + r.current_tenants.map((t) => t.name).join('、') : ''"
+                >{{ r.manager_name }}</span>
+                <span v-else class="text-muted-foreground" :title="r.current_tenants.length ? '在住人员：' + r.current_tenants.map((t) => t.name).join('、') : ''">未指定</span>
               </td>
               <td v-if="isVisible('beds')" class="py-3 px-4 text-xs whitespace-nowrap">
                 <span v-if="(r.occupied_beds || 0) > 0 || (r.vacant_beds || 0) > 0" :title="bedTitle(r)">
@@ -278,14 +278,14 @@
                 <span v-if="r.landlord_name" class="badge !px-1.5 !py-0.5 text-[11px] bg-muted text-muted-foreground">房东 {{ r.landlord_name }}</span>
               </div>
             </div>
-            <span v-if="r.current_tenants.length" class="badge shrink-0 max-w-[110px] !px-1.5 !py-0.5 text-[11px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 break-words whitespace-normal text-right" :title="r.current_tenants.map((t) => t.name).join('、')">
-              {{ r.current_tenants.map((t) => t.name).join('、') }}
+            <span v-if="r.manager_name" class="badge shrink-0 max-w-[110px] !px-1.5 !py-0.5 text-[11px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 break-words whitespace-normal text-right" :title="'宿舍负责人' + (r.current_tenants.length ? ' · 在住：' + r.current_tenants.map((t) => t.name).join('、') : '')">
+              {{ r.manager_name }}
             </span>
-            <span v-else class="badge shrink-0 !px-1.5 !py-0.5 text-[11px] bg-muted text-muted-foreground">空闲</span>
+            <span v-else class="badge shrink-0 !px-1.5 !py-0.5 text-[11px] bg-muted text-muted-foreground" :title="r.current_tenants.length ? '在住：' + r.current_tenants.map((t) => t.name).join('、') : ''">负责人未指定</span>
           </div>
 
           <div class="text-[11px] text-muted-foreground tabular-nums rounded-md bg-muted/50 px-2 py-1">
-            租金 {{ fmtMoney(r.default_rent) }} 元 · 卫生 {{ fmtMoney(r.default_sanitation_fee) }} 元/月 · 管理 {{ fmtMoney(r.default_management_fee) }} 元/月
+            租金 {{ fmtMoney(monthlyRentOf(r)) }} 元 · 卫生 {{ fmtMoney(r.default_sanitation_fee) }} 元/月 · 管理 {{ fmtMoney(r.default_management_fee) }} 元/月
             <div class="mt-0.5">单价 {{ priceText(r) }}</div>
             <div class="mt-0.5">计费 {{ roomBillingSummary(r.billing) }}</div>
             <div class="mt-0.5">抄表底数 {{ meterBaseText(r) }}</div>
@@ -430,7 +430,7 @@
               <input v-model.number="form.commute_minutes" type="number" step="1" min="0" class="input-field !py-2 mt-1" placeholder="如 40" />
             </label>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-3 gap-3">
             <label class="block">
               <span class="text-[11px] text-muted-foreground">通勤方式说明</span>
               <input v-model="form.commute_note" class="input-field !py-2 mt-1" placeholder="如 公交 40min" />
@@ -438,6 +438,10 @@
             <label class="block">
               <span class="text-[11px] text-muted-foreground">床位数量</span>
               <input v-model.number="form.bed_capacity" type="number" step="1" min="0" class="input-field !py-2 mt-1" placeholder="如 12" />
+            </label>
+            <label class="block">
+              <span class="text-[11px] text-muted-foreground">宿舍负责人</span>
+              <input v-model="form.manager_name" class="input-field !py-2 mt-1" placeholder="如 陈珍珍 / 宿管姓名" />
             </label>
           </div>
           <!-- 房源级租赁信息（2026-12-30：员工宿舍以房源为合同单位，不再单独维护合同） -->
@@ -866,7 +870,7 @@ const roomColumns = [
   { key: 'price', label: '电/燃气单价', defaultWidth: 220, minWidth: 160 },
   { key: 'meters', label: '抄表底数', defaultWidth: 200, minWidth: 150 },
   { key: 'billing', label: '计费与缴费', defaultWidth: 220, minWidth: 160 },
-  { key: 'tenants', label: '在租租户', defaultWidth: 160, minWidth: 120 },
+  { key: 'tenants', label: '宿舍负责人', defaultWidth: 140, minWidth: 110 },
   { key: 'beds', label: '床位', defaultWidth: 120, minWidth: 100 },
   { key: 'dorm', label: '宿舍信息', defaultWidth: 200, minWidth: 150 },
   { key: 'per_capita', label: '人均成本', defaultWidth: 130, minWidth: 110 },
@@ -1045,6 +1049,13 @@ function priceText(r: RoomView): string {
   return parts.length ? parts.join(' / ') : '—'
 }
 
+// 列表「月租金」列的取值：房源级月租金优先（没填回落默认租金），
+// 与后端 roomEffectiveRent / 人均成本口径一致（2026-12-30 修正：此前直接取 default_rent 导致显示 0）。
+function monthlyRentOf(r: RoomView): number {
+  const m = Number(r.monthly_rent) || 0
+  return m > 0 ? m : (Number(r.default_rent) || 0)
+}
+
 // 宿舍信息列：把「区域 / 项目 / 房型 / 性别限制 / 通勤 / 租期」拼成可读的几行。
 // 台账原表里这些信息散在多列，列表上按行展示方便核对。
 function dormInfo(r: RoomView): string[] {
@@ -1103,7 +1114,7 @@ function openCreate() {
     branch: '', region: '', project: '',
     gender_restriction: '', room_type: '', layout: '',
     distance_km: 0, commute_minutes: 0, commute_note: '',
-    bed_capacity: 0,
+    bed_capacity: 0, manager_name: '',
     start_date: '', end_date: '', monthly_rent: 0, deposit: 0,
     agency_fee: 0, agency_fee_cycle: '', signed: false, landlord: '',
   }
@@ -1445,6 +1456,7 @@ async function save() {
       commute_minutes: Math.max(0, Number(form.value.commute_minutes) || 0),
       commute_note: (form.value.commute_note || '').trim(),
       bed_capacity: Math.max(0, Number(form.value.bed_capacity) || 0),
+      manager_name: (form.value.manager_name || '').trim(),
       // 房源级租赁信息（2026-12-30：以房源为合同单位）
       start_date: form.value.start_date || '',
       end_date: form.value.end_date || '',

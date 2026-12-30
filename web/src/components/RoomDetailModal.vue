@@ -52,10 +52,10 @@
         />
       </div>
 
-      <!-- 在租租户：姓名/手机号/身份证等资料，一次看全 -->
+      <!-- 在住人员：姓名/手机号/身份证等资料，一次看全（2026-12-30：原「在租租户」改称在住人员，宿舍负责人另记在房源上） -->
       <div class="rounded-xl border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-sm font-semibold text-foreground">在租租户<span v-if="canViewTenants"> · {{ tenants.length }} 人</span></span>
+          <span class="text-sm font-semibold text-foreground">在住人员<span v-if="canViewTenants"> · {{ tenants.length }} 人</span></span>
           <RouterLink
             v-if="canViewTenants"
             to="/admin/tenants"
@@ -67,7 +67,7 @@
         </p>
         <div v-else-if="tenantsLoading" class="text-xs text-muted-foreground py-2">加载中…</div>
         <div v-else-if="tenantsError" class="text-xs text-destructive">{{ tenantsError }}</div>
-        <div v-else-if="tenants.length === 0" class="text-xs text-muted-foreground py-1">这间房当前没有在租租户。</div>
+        <div v-else-if="tenants.length === 0" class="text-xs text-muted-foreground py-1">这间房当前没有在住人员。</div>
         <div v-else class="space-y-2">
           <div v-for="t in tenants" :key="t.id" class="rounded-lg bg-muted/60 px-3 py-2.5 space-y-1.5">
             <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -274,7 +274,9 @@ const roomFacts = computed(() => {
     : `${numText(elec)} 元/度`
   return [
     { label: '房源类型', value: houseTypeLabel(houseTypeOf(r)) },
-    { label: '月租金', value: `${fmtMoney(r.default_rent)} 元` },
+    { label: '月租金', value: `${fmtMoney((Number(r.monthly_rent) || 0) > 0 ? Number(r.monthly_rent) : (Number(r.default_rent) || 0))} 元` },
+    ...(r.manager_name ? [{ label: '宿舍负责人', value: r.manager_name }] : []),
+    ...(r.start_date || r.end_date ? [{ label: '租期', value: `${r.start_date || '—'} ~ ${r.end_date || '—'}` }] : []),
     // 面积与定位地址在 2026-10-20 新增；未填时不占位置（老房源不用补）。
     ...(Number(r.area_size || 0) > 0 ? [{ label: '建筑面积', value: `${numText(r.area_size)} ㎡` }] : []),
     ...(r.address ? [{ label: '定位地址', value: r.address }] : []),

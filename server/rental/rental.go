@@ -187,6 +187,9 @@ type Room struct {
 	CommuteMinutes    int     `gorm:"default:0" json:"commute_minutes"`
 	CommuteNote       string  `gorm:"size:128" json:"commute_note"`
 	BedCapacity       int     `gorm:"default:0" json:"bed_capacity"`
+	// ManagerName 宿舍负责人（2026-12-30 用户反馈：公司宿舍不叫「在租租户」，叫宿舍负责人/宿管）。
+	// 每间房记一位负责人（可选，可填在住员工或宿管姓名），列表「宿舍负责人」列只显示这一位。
+	ManagerName string `gorm:"size:64" json:"manager_name"`
 
 	// ---- 房源级租赁信息（2026-12-30：员工宿舍以房源为合同单位，不再单独维护合同）----
 	//
