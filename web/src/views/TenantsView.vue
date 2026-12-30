@@ -29,13 +29,8 @@
     <FilterPanel ref="filterRef" :summary="tenantsFilterSummary" :active-count="tenantsFilterCount">
       <div class="flex flex-wrap items-center gap-3">
         <input v-model="keyword" class="input-field flex-1 min-w-[200px] !py-2" placeholder="搜索姓名 / 电话 / 标签…" @keyup.enter="applyFilters" />
-        <select v-model="active" class="input-field !py-2 !w-auto" @change="load(1)">
-          <option value="">全部</option>
-          <option value="1">在租</option>
-          <option value="0">已退租</option>
-        </select>
-        <RoomCascadeFilters v-model="cascade" :rooms="allRooms" />
-        <!-- 宿舍维度筛选（2026-12-30）：按所属房间的分公司 / 区域 / 项目 -->
+        <!-- 筛选顺序与宿舍房源一致（2026-12-30 用户要求）：搜索框 → 分公司 → 区域 → 项目 → 状态 → 标签；
+             原「区域/楼栋/单元/楼层/房源」级联筛选已去掉 -->
         <select v-model="filterBranch" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="分公司筛选">
           <option value="">全部分公司</option>
           <option v-for="b in branchOptions" :key="b" :value="b">{{ b }}</option>
@@ -48,7 +43,12 @@
           <option value="">全部项目</option>
           <option v-for="p in projectOptions" :key="p" :value="p">{{ p }}</option>
         </select>
-        <select v-model="filterTag" class="input-field !py-2 !w-auto max-w-[130px]" @change="load(1)">
+        <select v-model="active" class="input-field !py-2 !w-auto" @change="load(1)" aria-label="住宿状态筛选">
+          <option value="">全部状态</option>
+          <option value="1">在租</option>
+          <option value="0">已退租</option>
+        </select>
+        <select v-model="filterTag" class="input-field !py-2 !w-auto max-w-[130px]" @change="load(1)" aria-label="标签筛选">
           <option value="">全部标签</option>
           <option v-for="t in tagOptions" :key="t" :value="t">{{ t }}</option>
         </select>
@@ -1229,9 +1229,7 @@ import TableActionColumn from '../components/TableActionColumn.vue'
 import { useTableSelection } from '../composables/useTableSelection'
 import { batchResultOf, useBatchAction } from '../composables/useBatchAction'
 import Pagination from '../components/Pagination.vue'
-import RoomCascadeFilters from '../components/RoomCascadeFilters.vue'
 import RoomSelect from '../components/RoomSelect.vue'
-import { emptyRoomCascade, roomCascadeFilterCount, roomCascadeParams, type RoomCascadeValue } from '../utils/roomCascade'
 import { amountInputStep, formatMoney, meterInputStep } from '../utils/meterDisplay'
 import TableScroll from '../components/TableScroll.vue'
 import TableColumnSettings from '../components/TableColumnSettings.vue'
@@ -1351,7 +1349,6 @@ const visibleTenantColumns = computed(() => tenantColumns.filter((column) => isV
 const visibleTenantColumnKeys = computed(() => visibleTenantColumns.value.map((column) => column.key))
 const keyword = ref('')
 const active = ref('')
-const cascade = ref<RoomCascadeValue>(emptyRoomCascade())
 // 宿舍维度筛选（2026-12-30）：按所属房间的分公司 / 区域 / 项目
 const filterBranch = ref('')
 const filterRegion = ref('')
@@ -1359,28 +1356,20 @@ const filterProject = ref('')
 const branchOptions = computed(() => [...new Set(allRooms.value.map((r) => r.branch).filter(Boolean))].sort())
 const regionOptions = computed(() => [...new Set(allRooms.value.map((r) => r.region).filter(Boolean))].sort())
 const projectOptions = computed(() => [...new Set(allRooms.value.map((r) => r.project).filter(Boolean))].sort())
-const roomId = computed(() => cascade.value.roomId)
-const community = computed(() => cascade.value.community)
 const filterTag = ref('')
-watch(cascade, () => load(1), { deep: true })
 
-// 手机端筛选摘要行与非默认条件数（徽标）
+// 手机端筛选摘要行与非默认条件数（徽标）：与宿舍房源一致（搜索 → 分公司 → 区域 → 项目 → 状态 → 标签）
 const tenantsFilterSummary = computed(() =>
   [
     keyword.value ? `“${keyword.value}”` : '未搜索',
-    active.value === '1' ? '在租' : active.value === '0' ? '已退租' : '全部状态',
-    community.value || '全部小区',
-    cascade.value.building || '全部楼栋',
-    cascade.value.unit || '全部单元',
-    cascade.value.floor || '全部楼层',
-    roomId.value ? (allRooms.value.find((r) => r.id === roomId.value)?.room_no || '指定房源') : '全部房源',
     filterBranch.value || '全部分公司',
     filterRegion.value || '全部区域',
     filterProject.value || '全部项目',
+    active.value === '1' ? '在租' : active.value === '0' ? '已退租' : '全部状态',
     filterTag.value ? `#${filterTag.value}` : '全部标签',
   ].join(' · '),
 )
-const tenantsFilterCount = computed(() => (keyword.value ? 1 : 0) + (active.value ? 1 : 0) + roomCascadeFilterCount(cascade.value) + (filterTag.value ? 1 : 0) + (filterBranch.value ? 1 : 0) + (filterRegion.value ? 1 : 0) + (filterProject.value ? 1 : 0))
+const tenantsFilterCount = computed(() => (keyword.value ? 1 : 0) + (active.value ? 1 : 0) + (filterTag.value ? 1 : 0) + (filterBranch.value ? 1 : 0) + (filterRegion.value ? 1 : 0) + (filterProject.value ? 1 : 0))
 
 const filterRef = ref<InstanceType<typeof FilterPanel> | null>(null)
 
@@ -1392,17 +1381,16 @@ function applyFilters() {
 
 function resetFilters() {
   selectedIds.value = []
-  const cascadeChanged = roomCascadeFilterCount(cascade.value) > 0
   keyword.value = ''
   active.value = ''
   filterTag.value = ''
   filterBranch.value = ''
   filterRegion.value = ''
   filterProject.value = ''
-  cascade.value = emptyRoomCascade()
   if (Object.keys(route.query).length > 0) {
+    // 带首页筛选进来时：清掉 query 后由 route.query 监听统一刷新
     void router.replace({ query: {} })
-  } else if (!cascadeChanged) {
+  } else {
     load(1)
   }
   filterRef.value?.collapse()
@@ -1452,7 +1440,6 @@ function exportList(fields?: string[]) {
   exportTenants({
     keyword: keyword.value,
     active: active.value,
-    ...roomCascadeParams(cascade.value),
     branch: filterBranch.value || undefined,
     region: filterRegion.value || undefined,
     project: filterProject.value || undefined,
@@ -2004,7 +1991,6 @@ async function load(p = page.value) {
     const res = await getTenants({
       page: p, pageSize, keyword: keyword.value,
       active: active.value,
-      ...roomCascadeParams(cascade.value),
       branch: filterBranch.value || undefined,
       region: filterRegion.value || undefined,
       project: filterProject.value || undefined,
