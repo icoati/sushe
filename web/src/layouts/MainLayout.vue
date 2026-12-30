@@ -113,7 +113,11 @@
 
     <!-- Main column -->
     <div class="flex-1 flex flex-col min-h-screen lg:pl-72 min-w-0">
-      <header class="sticky top-0 z-20 px-3 pt-2 sm:px-4 sm:pt-3 lg:px-8">
+      <!-- 顶栏吸顶；向下滚动时隐藏、向上滚动时重新出现（2026-12-30 用户要求） -->
+      <header
+        class="sticky top-0 z-20 px-3 pt-2 sm:px-4 sm:pt-3 lg:px-8 transition-transform duration-300 ease-out will-change-transform"
+        :class="hideHeader ? '-translate-y-full' : 'translate-y-0'"
+      >
         <!-- 手机端（窄屏）顶栏拆成两行：第一行品牌+版本号+操作，第二行台账切换器。
              单行时「台账切换器」与「版本号徽标」在 375 宽下必然重叠（实测 692px²），
              切换器是不透明胶囊、压在版本号上面，版本号被吃掉只剩半个字符。
@@ -522,6 +526,35 @@ function onClickOutside(e: MouseEvent) {
 }
 onMounted(() => document.addEventListener('click', onClickOutside))
 onBeforeUnmount(() => document.removeEventListener('click', onClickOutside))
+
+// 顶栏随滚动自动收起（2026-12-30 用户要求）：
+//   - 向下滚动超过阈值 → 隐藏（-translate-y-full 滑出视野）；
+//   - 向上滚动 → 重新出现；回到页面顶部（< 顶部阈值）一律显示；
+//   - 4px 抖动阈值避免触屏惯性滚动时来回闪。
+const hideHeader = ref(false)
+const HEADER_HIDE_AFTER = 60 // 滚动超过这个距离才允许隐藏，避免顶部轻微抖动就收起
+const HEADER_SCROLL_DELTA = 4
+let lastScrollY = 0
+
+function onHeaderScroll() {
+  const y = Math.max(0, window.scrollY || window.pageYOffset || 0)
+  if (y <= HEADER_HIDE_AFTER && y < lastScrollY) {
+    hideHeader.value = false
+  } else if (y <= 8) {
+    hideHeader.value = false
+  } else if (y > lastScrollY + HEADER_SCROLL_DELTA && y > HEADER_HIDE_AFTER) {
+    hideHeader.value = true
+  } else if (y < lastScrollY - HEADER_SCROLL_DELTA) {
+    hideHeader.value = false
+  }
+  lastScrollY = y
+}
+
+onMounted(() => {
+  lastScrollY = Math.max(0, window.scrollY || window.pageYOffset || 0)
+  window.addEventListener('scroll', onHeaderScroll, { passive: true })
+})
+onBeforeUnmount(() => window.removeEventListener('scroll', onHeaderScroll))
 </script>
 
 <style scoped>
