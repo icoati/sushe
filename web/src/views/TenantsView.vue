@@ -440,15 +440,11 @@
               <td v-if="isVisible('created_at')" class="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">{{ formatAuditTime(t.created_at) }}</td>
               <td v-if="isVisible('updated_at')" class="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">{{ formatAuditTime(t.updated_at) }}</td>
               <TableActionColumn v-if="isVisible('operation')" tag="td" :sticky="stickyAction" padding="py-3 px-4">
-                <!-- 操作按钮太多（最多 11 个），只留高频的合同/附件/编辑/删除，其余收进「更多」。
-                     2026-12-10 用户要求：不用 hover 展开（手机没有悬停），改为点击展开。 -->
+                <!-- 操作按钮（2026-12-30 用户要求：去掉「合同」「附件」，主操作顺序改为 续租、退租、编辑、删除，
+                     其余收进「更多」；点击展开，手机没有悬停） -->
                 <RowActionMenu>
-                  <button class="text-brand-600 dark:text-brand-300 hover:underline" @click="openContracts(t)">
-                    合同<span v-if="t.contracts_count" class="ml-0.5 tabular-nums">{{ t.contracts_count }}</span>
-                  </button>
-                  <button class="text-brand-600 dark:text-brand-300 hover:underline" @click="openAttachments(t)">
-                    附件<span v-if="t.attachments_count" class="ml-0.5 tabular-nums">{{ t.attachments_count }}</span>
-                  </button>
+                  <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-brand-600 dark:text-brand-300 hover:underline" @click="openRenew(t)">续租</button>
+                  <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-amber-600 dark:text-amber-300 hover:underline" @click="checkoutOnly(t)">退租</button>
                   <button v-if="ledgerStore.canEdit('tenants')" class="text-brand-600 dark:text-brand-300 hover:underline" @click="openEdit(t)">编辑</button>
                   <button v-if="ledgerStore.canFull('tenants')" class="text-destructive hover:underline" @click="remove(t)">删除</button>
                   <template #more>
@@ -463,10 +459,7 @@
                     <button class="text-brand-600 dark:text-brand-300" @click="openMembers(t)">
                       {{ t.members_count ? `成员 ${t.members_count}` : '＋成员' }}
                     </button>
-                    <!-- 续租：老租户续半年/一年是最常见的动作 -->
-                    <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-brand-600 dark:text-brand-300" @click="openRenew(t)">续租</button>
                     <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-brand-600 dark:text-brand-300" @click="openTransfer(t)">换房</button>
-                    <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkoutOnly(t)">退租</button>
                     <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkout(t)">退租结算</button>
                     <button v-else-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills') && t.checkout_settlement_id" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">结算单</button>
                     <button v-else-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills')" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">补结算</button>
@@ -537,14 +530,10 @@
           </div>
 
           <div class="flex items-center gap-3 pt-0.5 border-t border-border/60 text-xs">
-            <!-- 手机端同样收起：只留高频操作，其余进「更多」，避免按钮换行占掉卡片高度 -->
+            <!-- 手机端同样收起：主操作 续租、退租、编辑、删除（去掉合同/附件），其余进「更多」，避免按钮换行占掉卡片高度 -->
             <RowActionMenu>
-              <button class="text-brand-600 dark:text-brand-300" @click="openContracts(t)">
-                合同<span v-if="t.contracts_count" class="ml-0.5 tabular-nums">{{ t.contracts_count }}</span>
-              </button>
-              <button class="text-brand-600 dark:text-brand-300" @click="openAttachments(t)">
-                附件<span v-if="t.attachments_count" class="ml-0.5 tabular-nums">{{ t.attachments_count }}</span>
-              </button>
+              <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-brand-600 dark:text-brand-300" @click="openRenew(t)">续租</button>
+              <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkoutOnly(t)">退租</button>
               <button v-if="ledgerStore.canEdit('tenants')" class="text-brand-600 dark:text-brand-300" @click="openEdit(t)">编辑</button>
               <button v-if="ledgerStore.canFull('tenants')" class="text-destructive" @click="remove(t)">删除</button>
               <template #more>
@@ -558,9 +547,7 @@
                 <button class="text-brand-600 dark:text-brand-300" @click="openMembers(t)">
                   {{ t.members_count ? `成员 ${t.members_count}` : '成员' }}
                 </button>
-                <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-brand-600 dark:text-brand-300" @click="openRenew(t)">续租</button>
                 <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-brand-600 dark:text-brand-300" @click="openTransfer(t)">换房</button>
-                <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkoutOnly(t)">退租</button>
                 <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkout(t)">退租结算</button>
                 <button v-else-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills') && t.checkout_settlement_id" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">结算单</button>
                 <button v-else-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills')" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">补结算</button>
