@@ -1019,32 +1019,119 @@ func formatArea(v float64) string {
 // 房源导入
 // ---------------------------------------------------------------------------
 
-// roomColumns 是房源导入模板的 17 列表头，与房源编辑表单字段一一对应。
-// 计费与缴费设置（水费模式/单价/包月、缴费周期/缴费日/提醒天数）自 v0.2.3
-// 起挂在租户上，不在房源导入范围内，模板刻意不含这些列。
-// 末尾的"定位地址/面积(㎡)/房源类型"均只追加在末尾、不动既有列的顺序与名称，
-// 用户手里的旧 14/16 列文件仍可导入（缺列按留空处理，见 roomHeaderSlots）。
+// roomColumns 是房源导入 / 导出的列定义（2026-12-30 改为宿舍口径）。
+//
+// 顺序：先「宿舍房源」字段（与宿舍房源表单 / 列表一致），旧版的计费相关列
+// （默认租金、卫生费、管理费、电费/燃气单价、水表/电表/燃气表底数、水费单价）
+// 追加在末尾：宿舍界面已隐藏这些列，但旧模板文件、历史导出文件仍可导入，
+// 导出 → 回导也不丢这些值。导入按表头名识别列（列顺序随意），不依赖顺序。
+//
+// 模板只输出前 dormRoomColumnCount 列（宿舍字段），旧列不在下载的模板里出现。
 var roomColumns = [...]string{
-	"房号", "小区", "楼栋", "单元", "楼层",
-	"默认租金", "默认卫生费", "默认管理费",
-	"电费单价", "燃气单价",
-	"水表底数", "电表底数", "燃气表底数", "备注",
-	"定位地址", "面积(㎡)",
-	roomTypeColumnName,
-	// 2026-12-24 粉丝反馈：房源导入模板没有水费单价。追加在末尾，写入房源级
-	// 水费单价覆盖（按吨口径），不影响旧 14/16/17 列表头按名识别。
-	"水费单价",
+	// ---- 宿舍房源字段（模板顺序即此顺序）----
+	"房号", "项目名称", "分公司", "区域", "小区", "楼栋", "单元", "楼层",
+	"宿舍负责人", "性别限制", "房间类型", "几居室",
+	"距项目距离(km)", "通勤时间(分钟)", "通勤方式说明", "床位数量",
+	"起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方",
+	"定位地址", "面积(㎡)", "房源类型", "备注",
+	// ---- 兼容旧模板 / 旧导出的计费列（宿舍界面隐藏，导入仍认、导出仍带）----
+	"默认租金", "默认卫生费", "默认管理费", "电费单价", "燃气单价",
+	"水表底数", "电表底数", "燃气表底数", "水费单价",
 }
 
-// handleRoomTemplate 下载房源导入模板：表头 + 2 行示例。
+// dormRoomColumnCount 下载模板里输出的列数（只含宿舍字段，不含末尾的旧计费列）。
+const dormRoomColumnCount = 28
+
+// roomColumnIndex 模板列名 → 在 roomColumns 中的下标（记录已由 mapImportRecords
+// 按模板列序重排，按列名取值即可，不依赖下标顺序）。
+var roomColumnIndex = func() map[string]int {
+	m := make(map[string]int, len(roomColumns))
+	for i, c := range roomColumns {
+		m[c] = i
+	}
+	return m
+}()
+
+// normalizeImportRoomHouseType 归一化房源类型：支持 estate/rural 以及中文写法。
+// 返回空串表示无法识别（调用方报错）。
+func normalizeImportRoomHouseType(v string) string {
+	v = strings.TrimSpace(v)
+	switch v {
+	case "", roomHouseTypeEstate, roomHouseTypeRural:
+		return v
+	case "小区住宅", "小区", "住宅", "小区房":
+		return roomHouseTypeEstate
+	case "自建房", "民房", "自建/民房", "自建房/民房", "自建房 / 民房", "乡村", "农村":
+		return roomHouseTypeRural
+	}
+	return ""
+}
+
+// normalizeImportGender 归一化「性别限制」列：男 / 女 / 混住；也认「女生宿舍」
+// 「男生宿舍」「男/女宿舍」这类原表写法。
+func normalizeImportGender(v string) (string, bool) {
+	v = strings.TrimSpace(v)
+	switch v {
+	case dormGenderMale, dormGenderFemale, dormGenderMixed:
+		return v, true
+	}
+	if v == "" {
+		return "", true
+	}
+	if strings.Contains(v, "混") || strings.Contains(v, "/") {
+		return dormGenderMixed, true
+	}
+	if strings.Contains(v, "女") {
+		return dormGenderFemale, true
+	}
+	if strings.Contains(v, "男") {
+		return dormGenderMale, true
+	}
+	return "", false
+}
+
+// parseImportBool 解析「是否签订合同」列：是/否、true/false、1/0、已签/未签。
+func parseImportBool(v string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "是", "true", "1", "y", "yes", "已签", "已签订", "已签订租赁合同":
+		return true, true
+	case "否", "false", "0", "n", "no", "未签", "未签订", "未签定":
+		return false, true
+	}
+	return false, false
+}
+
+// normalizeImportFeeCycle 归一化中介费周期：一次性 / 月 / 季 / 年（空合法）。
+func normalizeImportFeeCycle(v string) (string, bool) {
+	v = strings.TrimSpace(v)
+	switch v {
+	case "", dormCycleOnce, dormCycleMonth, dormCycleQuarter, dormCycleYear:
+		return v, true
+	}
+	return "", false
+}
+
+// handleRoomTemplate 下载房源导入模板：宿舍字段表头 + 2 行宿舍示例（2026-12-30 改版）。
 func handleRoomTemplate(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		rows := [][]string{roomColumns[:]}
+		rows := [][]string{roomColumns[:dormRoomColumnCount]}
 		rows = append(rows,
-			[]string{"101", "阳光小区", "1栋", "1单元", "3", "1500", "10", "30", "1.2", "3.5", "100", "800", "50", "示例行，可删除", "XX路XX号门口便利店旁", "68", roomHouseTypeEstate, "5"},
-			[]string{"102", "", "", "", "", "1200", "", "", "", "", "", "", "", "", "", "", roomHouseTypeRural, ""},
+			[]string{
+				"01号宿舍", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "", "", "",
+				"陈珍珍", "女", "女生宿舍", "复式/三室一厅二卫",
+				"5.5", "40", "公交40min左右", "12",
+				"2026-01-01", "2026-12-31", "13320", "0", "13000", "一次性", "是", "某物业",
+				"北京市西城区白纸坊西街22号都市晴园1615", "150", "小区住宅", "示例行，可删除",
+			},
+			[]string{
+				"02号宿舍", "雄安移动", "易食客", "雄安容东", "雄安移动", "", "", "",
+				"杜长荣", "男", "男生宿舍", "3居室",
+				"7.3", "27", "骑行27min", "5",
+				"2025-10-25", "2026-10-24", "1400", "1000", "0", "一次性", "是", "",
+				"国兴园2-4-202", "90", "小区住宅", "空置1个床位",
+			},
 		)
-		writeCSV(c, rentalExportFilename("租房管理-房源导入模板", "csv"), rows)
+		writeCSV(c, rentalExportFilename("宿舍管理-房源导入模板", "csv"), rows)
 	}
 }
 
@@ -1213,26 +1300,29 @@ func importRoomsCSV(db *gorm.DB, c *gin.Context, r io.Reader) (*importResult, er
 // 数字列非空时必须能解析为非负数，否则整行报错——房源导入不做账单导入
 // 那样的"解析失败按 0"兜底，避免脏数据静默落库。
 func importRoomRow(db *gorm.DB, c *gin.Context, rec []string, slots roomSlots, seen map[string]int, lineNo int) (bool, string) {
-	get := func(slot int) string {
-		col := slots[slot]
-		if col >= 0 && col < len(rec) {
-			return strings.TrimSpace(rec[col])
+	// rec 已由 mapImportRecords 按 roomColumns 顺序重排，按列名取值（不再依赖槽位下标）。
+	_ = slots
+	get := func(name string) string {
+		col, ok := roomColumnIndex[name]
+		if !ok || col < 0 || col >= len(rec) {
+			return ""
 		}
-		return ""
+		return strings.TrimSpace(rec[col])
 	}
 
-	roomNo := get(0)
+	roomNo := get("房号")
 	if roomNo == "" {
 		return false, "房号不能为空"
 	}
-	community := get(1)
+	community := get("小区")
 	// issue #7：唯一键含楼栋/单元，同小区不同楼同房号可共存。
-	building := get(2)
-	unit := get(3)
-	floor := get(4)
-	houseType := get(16)
-	if houseType != "" && houseType != roomHouseTypeEstate && houseType != roomHouseTypeRural {
-		return false, "房源类型必须为 estate 或 rural"
+	building := get("楼栋")
+	unit := get("单元")
+	floor := get("楼层")
+	houseTypeRaw := get("房源类型")
+	houseType := normalizeImportRoomHouseType(houseTypeRaw)
+	if houseTypeRaw != "" && houseType == "" {
+		return false, "房源类型必须为 estate / rural，或 小区住宅 / 自建房"
 	}
 	// v0.6.0：房源导入整体落在一个台账内，查重与新建都以它为界。
 	writeLedger, okLedger := writeLedgerID(c)
@@ -1245,16 +1335,60 @@ func importRoomRow(db *gorm.DB, c *gin.Context, rec []string, slots roomSlots, s
 	}
 	seen[key] = lineNo
 
-	// 数字列：默认租金/卫生费/管理费、电/燃气单价、水/电/燃气表底数。
+	// 旧版计费列（宿舍界面已隐藏，旧模板/旧导出仍可导入）：默认租金/卫生费/管理费、
+	// 电/燃气单价、水/电/燃气表底数。数字列非空时必须能解析为非负数。
 	numNames := [8]string{"默认租金", "默认卫生费", "默认管理费", "电费单价", "燃气单价", "水表底数", "电表底数", "燃气表底数"}
 	var nums [8]float64
 	var setNums [8]bool
 	for j, name := range numNames {
-		v, set, msg := parseRoomNumber(name, get(5+j))
+		v, set, msg := parseRoomNumber(name, get(name))
 		if msg != "" {
 			return false, msg
 		}
 		nums[j], setNums[j] = v, set
+	}
+
+	// ---- 宿舍字段（2026-12-30 与宿舍房源表单/模板对齐）----
+	// 先做校验，全部通过后再写库（避免校验失败时内存里的 room 已被改了一半）。
+	gender, genderOK := normalizeImportGender(get("性别限制"))
+	if !genderOK {
+		return false, "性别限制只能是 男 / 女 / 混住"
+	}
+	startDate, endDate := get("起租期"), get("到期日")
+	if !dormValidDate(startDate) || !dormValidDate(endDate) {
+		return false, "起租期与到期日必须是 YYYY-MM-DD 格式"
+	}
+	if startDate != "" && endDate != "" && endDate < startDate {
+		return false, "到期日不能早于起租期"
+	}
+	feeCycle, feeCycleOK := normalizeImportFeeCycle(get("中介费周期"))
+	if !feeCycleOK {
+		return false, "中介费周期只能是 一次性 / 月 / 季 / 年"
+	}
+	signedRaw := get("是否签订合同")
+	signed, signedOK := parseImportBool(signedRaw)
+	if signedRaw != "" && !signedOK {
+		return false, "是否签订合同只能填 是 / 否"
+	}
+	if len([]rune(get("宿舍负责人"))) > 64 {
+		return false, "宿舍负责人不能超过 64 个字"
+	}
+	if len([]rune(get("出租方"))) > 120 {
+		return false, "出租方不能超过 120 个字"
+	}
+	dormNums := []struct {
+		name string
+	}{
+		{"距项目距离(km)"}, {"通勤时间(分钟)"}, {"床位数量"}, {"月租金"}, {"押金"}, {"中介费"},
+	}
+	var dormVals [6]float64
+	var dormSet [6]bool
+	for j, it := range dormNums {
+		v, set, msg := parseRoomNumber(it.name, get(it.name))
+		if msg != "" {
+			return false, msg
+		}
+		dormVals[j], dormSet[j] = v, set
 	}
 
 	var room Room
@@ -1312,25 +1446,23 @@ func importRoomRow(db *gorm.DB, c *gin.Context, rec []string, slots roomSlots, s
 	room.InitialWater = mergeRoomNumber(room.InitialWater, nums[5], setNums[5], isNew)
 	room.InitialElec = mergeRoomNumber(room.InitialElec, nums[6], setNums[6], isNew)
 	room.InitialGas = mergeRoomNumber(room.InitialGas, nums[7], setNums[7], isNew)
-	if waterPrice, waterSet, waterMsg := parseRoomNumber("水费单价", get(17)); waterMsg != "" {
+	if waterPrice, waterSet, waterMsg := parseRoomNumber("水费单价", get("水费单价")); waterMsg != "" {
 		return false, waterMsg
 	} else if waterSet {
 		v := round2(waterPrice)
 		room.WaterPriceOverride = &v
 	}
-	if v := get(13); v != "" {
+	if v := get("备注"); v != "" {
 		room.Notes = v
 	}
-	// 定位地址与面积(㎡)（2026-10-20 房东需求新增的两列）：旧表头缺列时槽位是 -1、
-	// get 返回空串，等价于"留空不覆盖"，与其余列的合并规则一致。
-	// 地址超长与面积非法都整行报错（与表单校验同口径，不让脏数据静默落库）。
-	if v := get(14); v != "" {
+	// 定位地址与面积(㎡)：地址超长与面积非法都整行报错（与表单校验同口径）。
+	if v := get("定位地址"); v != "" {
 		if len([]rune(v)) > 200 {
 			return false, "定位地址不能超过 200 字"
 		}
 		room.Address = v
 	}
-	area, setArea, areaMsg := parseRoomNumber("面积(㎡)", get(15))
+	area, setArea, areaMsg := parseRoomNumber("面积(㎡)", get("面积(㎡)"))
 	if areaMsg != "" {
 		return false, areaMsg
 	}
@@ -1338,6 +1470,54 @@ func importRoomRow(db *gorm.DB, c *gin.Context, rec []string, slots roomSlots, s
 		return false, "面积(㎡)不能超过 100000"
 	}
 	room.AreaSize = mergeRoomNumber(room.AreaSize, area, setArea, isNew)
+
+	// ---- 宿舍字段落库（非空覆盖，空值保留）----
+	if v := get("分公司"); v != "" {
+		room.Branch = v
+	}
+	if v := get("区域"); v != "" {
+		room.Region = v
+	}
+	if v := get("项目名称"); v != "" {
+		room.Project = v
+	}
+	if v := get("宿舍负责人"); v != "" {
+		room.ManagerName = v
+	}
+	if gender != "" {
+		room.GenderRestriction = gender
+	}
+	if v := get("房间类型"); v != "" {
+		room.RoomType = v
+	}
+	if v := get("几居室"); v != "" {
+		room.Layout = v
+	}
+	if v := get("通勤方式说明"); v != "" {
+		room.CommuteNote = v
+	}
+	if v := get("出租方"); v != "" {
+		room.Landlord = v
+	}
+	if startDate != "" {
+		room.StartDate = startDate
+	}
+	if endDate != "" {
+		room.EndDate = endDate
+	}
+	if feeCycle != "" {
+		room.AgencyFeeCycle = feeCycle
+	}
+	if signedRaw != "" {
+		room.Signed = signed
+	}
+	room.DistanceKM = mergeRoomNumber(room.DistanceKM, dormVals[0], dormSet[0], isNew)
+	room.CommuteMinutes = int(mergeRoomNumber(float64(room.CommuteMinutes), dormVals[1], dormSet[1], isNew))
+	room.BedCapacity = int(mergeRoomNumber(float64(room.BedCapacity), dormVals[2], dormSet[2], isNew))
+	room.MonthlyRent = mergeRoomNumber(room.MonthlyRent, dormVals[3], dormSet[3], isNew)
+	room.Deposit = mergeRoomNumber(room.Deposit, dormVals[4], dormSet[4], isNew)
+	room.AgencyFee = mergeRoomNumber(room.AgencyFee, dormVals[5], dormSet[5], isNew)
+
 	// 房源上的水费/缴费字段是 0.2.2 及以前的遗留列，此处刻意不动
 	//（与 applyRoomRequest 同规则）：编辑房源不会覆盖或清掉老数据。
 

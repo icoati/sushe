@@ -52,7 +52,7 @@ func TestRoomExportIncludesListExtraFields(t *testing.T) {
 	}
 	got := exportRowMap(t, records)
 	want := map[string]string{
-		"在租租户": "在租甲", "房源状态": "在租", "标签": "精装、临街",
+		"在住人员": "在租甲", "房源状态": "在租", "标签": "精装、临街",
 		"房东姓名": "王房东", "房东联系电话": "13900000001",
 		"介绍费方式": "月租金百分比", "介绍费金额": "50",
 		"峰谷分时": "是", "峰时电价": "1.20", "谷时电价": "0.50",

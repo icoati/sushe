@@ -235,14 +235,20 @@ func importPreviewColumnsOf(kind string) []ImportPreviewColumn {
 	for _, col := range spec.Required {
 		required[col] = true
 	}
-	out := make([]ImportPreviewColumn, 0, len(spec.Template))
-	for _, col := range spec.Template {
+	template := spec.Template
+	// 2026-12-30：房源导入界面只展示宿舍字段（与宿舍房源表头一致）；旧计费列
+	// 仍在行数据里保留（recordToValues 按完整模板生成），提交时原样带回，不丢数据。
+	if kind == importKindRooms && len(template) > dormRoomColumnCount {
+		template = template[:dormRoomColumnCount]
+	}
+	out := make([]ImportPreviewColumn, 0, len(template))
+	for _, col := range template {
 		item := ImportPreviewColumn{Key: col, Label: col, Type: "text", Required: required[col]}
 		switch {
 		case col == "月份":
 			item.Type = "month"
 			item.Hint = "留空为当前月"
-		case col == "入住日期" || col == "租约到期日" || col == "退租日期":
+		case col == "入住日期" || col == "租约到期日" || col == "退租日期" || col == "起租期" || col == "到期日":
 			item.Type = "date"
 		case col == "水费模式":
 			item.Type = "select"
@@ -256,10 +262,19 @@ func importPreviewColumnsOf(kind string) []ImportPreviewColumn {
 			item.Type = "select"
 			item.Options = []string{"是", "否"}
 			item.Hint = "留空不改"
+		case col == "性别限制":
+			item.Type = "select"
+			item.Options = []string{dormGenderMale, dormGenderFemale, dormGenderMixed}
+		case col == "中介费周期":
+			item.Type = "select"
+			item.Options = []string{dormCycleOnce, dormCycleMonth, dormCycleQuarter, dormCycleYear}
+		case col == "是否签订合同":
+			item.Type = "select"
+			item.Options = []string{"是", "否"}
 		case col == "房源类型":
 			item.Type = "select"
-			item.Options = []string{roomHouseTypeEstate, roomHouseTypeRural}
-			item.Hint = "estate 小区住宅 / rural 自建房"
+			item.Options = []string{"小区住宅", "自建房"}
+			item.Hint = "也认 estate / rural"
 		case importColumnIsNumeric(col):
 			item.Type = "number"
 		}
@@ -275,7 +290,8 @@ func importColumnIsNumeric(col string) bool {
 		"水费单价", "电费单价", "燃气单价", "卫生费", "管理费", "已收金额",
 		"默认租金", "默认卫生费", "默认管理费", "水表底数", "电表底数", "燃气表底数", "面积(㎡)",
 		"押金", "水费包月金额", "缴费日", "提前提醒天数",
-		"入住水表", "入住电表", "入住燃气表", "出账日锚点":
+		"入住水表", "入住电表", "入住燃气表", "出账日锚点",
+		"距项目距离(km)", "通勤时间(分钟)", "床位数量", "月租金", "中介费":
 		return true
 	}
 	return false
@@ -868,31 +884,65 @@ func previewBillRow(db *gorm.DB, ledgerID uint, rec []string, thisMonth string) 
 // 按 小区+房号 匹配，匹配到多间要求补填区分），预览里也照同样口径报错。
 func previewRoomRow(db *gorm.DB, ledgerID uint, rec []string, seen map[string]int, lineNo int) ImportPreviewRow {
 	row := ImportPreviewRow{Locked: true}
-	get := func(i int) string {
-		if i < len(rec) {
-			return strings.TrimSpace(rec[i])
+	get := func(name string) string {
+		col, ok := roomColumnIndex[name]
+		if !ok || col < 0 || col >= len(rec) {
+			return ""
 		}
-		return ""
+		return strings.TrimSpace(rec[col])
 	}
-	roomNo, community, building, unit := get(0), get(1), get(2), get(3)
+	roomNo, community, building, unit := get("房号"), get("小区"), get("楼栋"), get("单元")
 	if roomNo == "" {
 		row.Errors = append(row.Errors, "房号不能为空")
 		row.Suggested = "error"
 		return row
 	}
-	if v := get(16); v != "" && v != roomHouseTypeEstate && v != roomHouseTypeRural {
-		row.Errors = append(row.Errors, "房源类型必须为 estate 或 rural")
+	if v := get("房源类型"); v != "" && normalizeImportRoomHouseType(v) == "" {
+		row.Errors = append(row.Errors, "房源类型必须为 estate / rural，或 小区住宅 / 自建房")
 	}
-	numNames := [8]string{"默认租金", "默认卫生费", "默认管理费", "电费单价", "燃气单价", "水表底数", "电表底数", "燃气表底数"}
-	for j, name := range numNames {
-		if _, _, msg := parseRoomNumber(name, get(5+j)); msg != "" {
+	// 旧计费列（宿舍界面隐藏，旧文件仍可导入）：非空必须是合法数字
+	for _, name := range []string{"默认租金", "默认卫生费", "默认管理费", "电费单价", "燃气单价", "水表底数", "电表底数", "燃气表底数", "水费单价"} {
+		if _, _, msg := parseRoomNumber(name, get(name)); msg != "" {
 			row.Errors = append(row.Errors, msg)
 		}
 	}
-	if v := get(14); len([]rune(v)) > 200 {
+	// 宿舍字段校验（与 importRoomRow 同口径，预览报错即落库也会被拒）
+	if v := get("性别限制"); v != "" {
+		if _, ok := normalizeImportGender(v); !ok {
+			row.Errors = append(row.Errors, "性别限制只能是 男 / 女 / 混住")
+		}
+	}
+	startDate, endDate := get("起租期"), get("到期日")
+	if !dormValidDate(startDate) || !dormValidDate(endDate) {
+		row.Errors = append(row.Errors, "起租期与到期日必须是 YYYY-MM-DD 格式")
+	} else if startDate != "" && endDate != "" && endDate < startDate {
+		row.Errors = append(row.Errors, "到期日不能早于起租期")
+	}
+	if v := get("中介费周期"); v != "" {
+		if _, ok := normalizeImportFeeCycle(v); !ok {
+			row.Errors = append(row.Errors, "中介费周期只能是 一次性 / 月 / 季 / 年")
+		}
+	}
+	if v := get("是否签订合同"); v != "" {
+		if _, ok := parseImportBool(v); !ok {
+			row.Errors = append(row.Errors, "是否签订合同只能填 是 / 否")
+		}
+	}
+	if len([]rune(get("宿舍负责人"))) > 64 {
+		row.Errors = append(row.Errors, "宿舍负责人不能超过 64 个字")
+	}
+	if len([]rune(get("出租方"))) > 120 {
+		row.Errors = append(row.Errors, "出租方不能超过 120 个字")
+	}
+	for _, name := range []string{"距项目距离(km)", "通勤时间(分钟)", "床位数量", "月租金", "押金", "中介费"} {
+		if _, _, msg := parseRoomNumber(name, get(name)); msg != "" {
+			row.Errors = append(row.Errors, msg)
+		}
+	}
+	if v := get("定位地址"); len([]rune(v)) > 200 {
 		row.Errors = append(row.Errors, "定位地址不能超过 200 字")
 	}
-	if area, setArea, msg := parseRoomNumber("面积(㎡)", get(15)); msg != "" {
+	if area, setArea, msg := parseRoomNumber("面积(㎡)", get("面积(㎡)")); msg != "" {
 		row.Errors = append(row.Errors, msg)
 	} else if setArea && area > maxRoomAreaSize {
 		row.Errors = append(row.Errors, "面积(㎡)不能超过 100000")
@@ -933,7 +983,7 @@ func previewRoomRow(db *gorm.DB, ledgerID uint, rec []string, seen map[string]in
 		row.Reason = fmt.Sprintf("房源「%s」已存在，按非空覆盖、空值保留更新", roomLocationLabel(room))
 		row.Target = &ImportPreviewTarget{
 			Kind: "room", ID: room.ID, Label: roomLocationLabel(room),
-			Sub: fmt.Sprintf("默认租金 %.2f", room.DefaultRent), MatchBy: "room", Active: true,
+			Sub: fmt.Sprintf("月租金 %.2f", roomEffectiveRent(&room)), MatchBy: "room", Active: true,
 		}
 	default:
 		row.Suggested = "error"

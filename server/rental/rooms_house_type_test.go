@@ -201,9 +201,19 @@ func TestRoomHouseTypeImportExportAndTemplates(t *testing.T) {
 	}
 
 	newHeader := strings.Join(roomColumns[:], ",")
-	ruralRow := strings.Join([]string{
-		"R-NEW", "乡村", "1栋", "1单元", "2", "1000", "0", "0", "1", "2", "0", "0", "0", "新模板", "", "", "rural",
-	}, ",")
+	// 2026-12-30：roomColumns 改为宿舍字段优先（旧计费列追加末尾），按列名组装行，
+	// 不再依赖固定下标顺序。
+	roomRowByColumns := func(vals map[string]string) string {
+		cells := make([]string, len(roomColumns))
+		for i, col := range roomColumns {
+			cells[i] = vals[col]
+		}
+		return strings.Join(cells, ",")
+	}
+	ruralRow := roomRowByColumns(map[string]string{
+		"房号": "R-NEW", "小区": "乡村", "楼栋": "1栋", "单元": "1单元", "楼层": "2",
+		"默认租金": "1000", "备注": "新模板", "房源类型": "rural",
+	})
 	w = importRoomsCSVBody(env, newHeader+"\n"+ruralRow+"\n")
 	if w.Code != http.StatusOK {
 		t.Fatalf("import new template: %d %s", w.Code, w.Body.String())
@@ -213,9 +223,10 @@ func TestRoomHouseTypeImportExportAndTemplates(t *testing.T) {
 	}
 
 	legacyHeader := strings.Replace(newHeader, "房源类型", "房源形态", 1)
-	legacyRow := strings.Join([]string{
-		"R-OLD", "乡村", "2栋", "2单元", "3", "1100", "0", "0", "1", "2", "0", "0", "0", "旧表头", "", "", "rural",
-	}, ",")
+	legacyRow := roomRowByColumns(map[string]string{
+		"房号": "R-OLD", "小区": "乡村", "楼栋": "2栋", "单元": "2单元", "楼层": "3",
+		"默认租金": "1100", "备注": "旧表头", "房源类型": "rural",
+	})
 	w = importRoomsCSVBody(env, legacyHeader+"\n"+legacyRow+"\n")
 	if w.Code != http.StatusOK {
 		t.Fatalf("import legacy house style header: %d %s", w.Code, w.Body.String())

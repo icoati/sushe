@@ -9,6 +9,7 @@ package rental
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -666,5 +667,78 @@ func TestDormSummaryGroupsByBranch(t *testing.T) {
 	}
 	if data := field(t, decodeBody(t, w), "data").(map[string]interface{}); data["groups"] != nil {
 		t.Errorf("不带 group_by 时不应返回 groups")
+	}
+}
+
+// TestDormRoomImportTemplate 房源导入模板改为宿舍字段（2026-12-30）：
+// 模板表头与宿舍房源表单一致（含 项目名称/宿舍负责人/月租金/起租期/是否签订合同 等），
+// 不再出现旧计费列；按模板导入能把这些宿舍字段落库，非法性别/日期倒挂整行报错。
+func TestDormRoomImportTemplate(t *testing.T) {
+	env := setupEnv(t)
+
+	// 1) 模板表头：宿舍字段齐全，旧计费列不出现
+	w := env.do(http.MethodGet, "/api/rental/rooms/template", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("template: %d", w.Code)
+	}
+	body := strings.TrimPrefix(w.Body.String(), "\ufeff")
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	header := strings.TrimSpace(lines[0])
+	for _, col := range []string{"房号", "项目名称", "分公司", "区域", "宿舍负责人", "性别限制", "房间类型", "床位数量", "起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方"} {
+		if !strings.Contains(header, col) {
+			t.Errorf("房源导入模板缺少宿舍列 %q，表头=%s", col, header)
+		}
+	}
+	for _, old := range []string{"默认卫生费", "默认管理费", "电费单价", "燃气单价", "水表底数", "电表底数", "燃气表底数", "水费单价"} {
+		if strings.Contains(header, old) {
+			t.Errorf("房源导入模板不应再出现旧计费列 %q", old)
+		}
+	}
+
+	// 2) 按新模板导入一行宿舍数据
+	newHeader := strings.Join(roomColumns[:dormRoomColumnCount], ",")
+	row := strings.Join([]string{
+		"101", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "1栋", "1单元", "3",
+		"陈珍珍", "女", "女生宿舍", "复式/三室一厅二卫",
+		"5.5", "40", "公交40min", "12",
+		"2026-01-01", "2026-12-31", "13320", "1000", "13000", "一次性", "是", "某物业",
+		"北京市西城区白纸坊西街22号", "150", "小区住宅", "测试导入",
+	}, ",")
+	w = importRoomsCSVBody(env, newHeader+"\n"+row+"\n")
+	if w.Code != http.StatusOK {
+		t.Fatalf("import dorm room: %d %s", w.Code, w.Body.String())
+	}
+	if res := field(t, decodeBody(t, w), "data").(map[string]interface{}); res["created"].(float64) != 1 {
+		t.Fatalf("应新建 1 间，实际 %v", res)
+	}
+	r := findImportedRoom(t, env, "北京联通大厦", "101")
+	if r.Project != "北京联通大厦" || r.Branch != "东光股份" || r.Region != "总部直管" || r.ManagerName != "陈珍珍" ||
+		r.GenderRestriction != dormGenderFemale || r.RoomType != "女生宿舍" || r.Layout != "复式/三室一厅二卫" ||
+		r.DistanceKM != 5.5 || r.CommuteMinutes != 40 || r.CommuteNote != "公交40min" || r.BedCapacity != 12 ||
+		r.StartDate != "2026-01-01" || r.EndDate != "2026-12-31" || r.MonthlyRent != 13320 || r.Deposit != 1000 ||
+		r.AgencyFee != 13000 || r.AgencyFeeCycle != dormCycleOnce || !r.Signed || r.Landlord != "某物业" ||
+		r.Address != "北京市西城区白纸坊西街22号" || r.AreaSize != 150 || r.HouseType != roomHouseTypeEstate {
+		t.Fatalf("宿舍字段导入落库不对：%#v", r)
+	}
+
+	// 3) 非法值整行报错：性别非法、到期日早于起租期
+	badGender := strings.Join([]string{
+		"102", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "1栋", "1单元", "3",
+		"陈珍珍", "未知", "女生宿舍", "", "", "", "", "12",
+		"2026-01-01", "2026-12-31", "13320", "0", "0", "一次性", "是", "",
+		"", "", "小区住宅", "",
+	}, ",")
+	badDate := strings.Join([]string{
+		"103", "北京联通大厦", "东光股份", "总部直管", "北京联通大厦", "1栋", "1单元", "3",
+		"陈珍珍", "女", "女生宿舍", "", "", "", "", "12",
+		"2026-12-31", "2026-01-01", "13320", "0", "0", "一次性", "是", "",
+		"", "", "小区住宅", "",
+	}, ",")
+	w = importRoomsCSVBody(env, newHeader+"\n"+badGender+"\n"+badDate+"\n")
+	if w.Code != http.StatusOK {
+		t.Fatalf("import bad rows: %d %s", w.Code, w.Body.String())
+	}
+	if res := field(t, decodeBody(t, w), "data").(map[string]interface{}); res["created"].(float64) != 0 || res["failed"].(float64) != 2 {
+		t.Fatalf("非法行应全部失败（created=0, failed=2），实际 %v", res)
 	}
 }
