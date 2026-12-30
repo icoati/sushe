@@ -319,6 +319,7 @@ import { useLedgerStore } from '../stores/ledger'
 import { shareLedger } from '../api/ledger'
 import { toast } from '../utils/toast'
 import { currentPeriod, fmtMoney, getStats, isArrears, type PaymentDueItem, type RentalStats } from '../api/rental'
+import { getDormSummary, type DormSummary } from '../api/dorm'
 import { billingIntervalText, coveredPeriodText, cycleLabel } from '../utils/cycle'
 import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 
@@ -363,6 +364,8 @@ async function enableShare() {
   }
 }
 const stats = ref<RentalStats | null>(null)
+// 宿舍汇总（床位/在住/月租金/人均成本）：2026-12-30 起总览承载「在租月租金合计」「人均住宿成本」两张卡
+const dorm = ref<DormSummary | null>(null)
 // 总览展示的统计账期（默认本月；与 stats 接口请求的 period 一致）
 const periodLabel = computed(() => stats.value?.month.period ?? currentPeriod())
 
@@ -414,6 +417,26 @@ const statCards = computed(() => [
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 7a4 4 0 104 0zm7 14v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>',
     to: { path: '/admin/tenants', query: { active: '1' } },
     title: '查看住宿员工',
+  },
+  {
+    // 2026-12-30 从「床位与费用」页移到总览：在租月租金合计（未过期房源月租金之和）
+    label: '在租月租金合计',
+    value: fmtMoney(dorm.value?.monthly_rent ?? 0),
+    sub: `元 · 未过期房源 ${Math.max(0, (dorm.value?.contracts ?? 0) - (dorm.value?.contract_overdue ?? 0))} 间`,
+    bg: 'bg-sky-500/10 text-sky-600 dark:text-sky-300',
+    icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    to: { path: '/admin/dorm' },
+    title: '查看床位与费用（按维度拆分）',
+  },
+  {
+    // 2026-12-30 从「床位与费用」页移到总览：人均住宿成本 = 公司月成本 ÷ 在住人数
+    label: '人均住宿成本',
+    value: fmtMoney(dorm.value?.per_capita ?? 0),
+    sub: `元/人月 · 公司月成本 ${fmtMoney(dorm.value?.company_cost_monthly ?? 0)} 元`,
+    bg: 'bg-violet-500/10 text-violet-600 dark:text-violet-300',
+    icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m-6 4h6m-6 4h4M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z"/></svg>',
+    to: { path: '/admin/dorm' },
+    title: '查看床位与费用（按维度拆分）',
   },
   ...(billingEnabled ? [{
     label: '本月实收',
@@ -471,6 +494,12 @@ onMounted(async () => {
     if (res.data?.code === 0) stats.value = res.data.data
   } catch {
     /* 统计加载失败不阻塞页面 */
+  }
+  try {
+    const res = await getDormSummary()
+    if (res.data?.code === 0 && res.data.data) dorm.value = res.data.data
+  } catch {
+    /* 宿舍汇总加载失败不阻塞页面 */
   }
 })
 </script>

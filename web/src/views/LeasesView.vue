@@ -1,6 +1,6 @@
 <template>
   <div class="page-container animate-fade-in">
-    <PageHeader title="床位与费用" description="按房间管理床位与费用项（水电、采暖、物业等），并查看宿舍汇总与按维度拆分" />
+    <PageHeader title="床位与费用" description="按房间管理床位与费用项（水电、采暖、物业等），并查看床位与在住概况、按维度拆分；月租金合计与人均成本见总览" />
 
     <!-- 按项目行级权限（2026-12-30）：受限成员提示当前可见的项目范围 -->
     <div
@@ -12,8 +12,9 @@
       <span class="text-[11px]">（如需调整请联系台账管理者）</span>
     </div>
 
-    <!-- 概览卡片（2026-12-30：合同以房源为单位，卡片按宿舍口径展示） -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+    <!-- 床位与入住概览（2026-12-30 重新布局）：「在租月租金合计」「人均住宿成本」已移到总览，
+         这里只保留房源/床位/在住/合同到期；「空置床位」并入床位卡片，桌面单排 5 张 -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-4">
       <div class="surface rounded-2xl px-4 py-3">
         <div class="text-xs text-muted-foreground">房源数</div>
         <div class="text-2xl font-semibold tabular-nums mt-1">{{ summary.rooms }}</div>
@@ -30,28 +31,14 @@
         <div class="text-[11px] text-muted-foreground mt-0.5">入住率 {{ summary.occupancy_rate.toFixed(1) }}%</div>
       </div>
       <div class="surface rounded-2xl px-4 py-3">
-        <div class="text-xs text-muted-foreground">人均住宿成本</div>
-        <div class="text-2xl font-semibold tabular-nums mt-1">{{ money(summary.per_capita) }}<span class="text-xs text-muted-foreground ml-1">元/人月</span></div>
-        <div class="text-[11px] text-muted-foreground mt-0.5">公司月成本 {{ money(summary.company_cost_monthly) }} 元</div>
-      </div>
-    </div>
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-      <div class="surface rounded-2xl px-4 py-3">
-        <div class="text-xs text-muted-foreground">在租月租金合计</div>
-        <div class="text-2xl font-semibold tabular-nums mt-1">{{ money(summary.monthly_rent) }}<span class="text-xs text-muted-foreground ml-1">元</span></div>
-      </div>
-      <div class="surface rounded-2xl px-4 py-3">
         <div class="text-xs text-muted-foreground">合同已过期</div>
         <div class="text-2xl font-semibold tabular-nums mt-1 text-rose-500">{{ summary.contract_overdue }}</div>
+        <div class="text-[11px] text-muted-foreground mt-0.5">已过到期日</div>
       </div>
       <div class="surface rounded-2xl px-4 py-3">
         <div class="text-xs text-muted-foreground">60 天内到期</div>
         <div class="text-2xl font-semibold tabular-nums mt-1 text-amber-500">{{ summary.contract_expiring }}</div>
-      </div>
-      <div class="surface rounded-2xl px-4 py-3">
-        <div class="text-xs text-muted-foreground">空置床位</div>
-        <div class="text-2xl font-semibold tabular-nums mt-1">{{ summary.vacant_beds }}</div>
-        <div class="text-[11px] text-muted-foreground mt-0.5">共 {{ summary.beds }} 张床位</div>
+        <div class="text-[11px] text-muted-foreground mt-0.5">到期前 60 天</div>
       </div>
     </div>
 
@@ -113,7 +100,7 @@
         class="px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
         :class="activeTab === tab.key ? 'bg-brand-500 text-white' : 'text-muted-foreground hover:bg-muted'"
         @click="activeTab = tab.key"
-      >{{ tab.label }}</button>
+      >{{ tab.label }}<span class="ml-1 text-[11px] tabular-nums opacity-70">{{ tab.count }}</span></button>
     </div>
 
     <template v-if="activeTab === 'beds'">
@@ -358,10 +345,11 @@ const canFull = computed(() => ledgerStore.canFull('rooms'))
 
 type DormTabKey = 'beds' | 'costs'
 
-const tabs: { key: DormTabKey; label: string }[] = [
-  { key: 'beds', label: '床位' },
-  { key: 'costs', label: '费用项' },
-]
+// 页签带数量（床位 N / 费用项 N），随列表加载自动更新
+const tabs = computed<{ key: DormTabKey; label: string; count: number }[]>(() => [
+  { key: 'beds', label: '床位', count: beds.value.length },
+  { key: 'costs', label: '费用项', count: costItems.value.length },
+])
 const activeTab = ref<DormTabKey>('beds')
 
 function money(v: number) { return Number(v || 0).toFixed(2) }
