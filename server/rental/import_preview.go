@@ -1167,6 +1167,10 @@ func previewImportRecords(db *gorm.DB, kind string, ledgerID uint, records [][]s
 // handleImportPreview 解析上传文件返回预览（只读，不写库，可反复调）。
 func handleImportPreview(db *gorm.DB, kind string) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 按项目行级权限（2026-12-30）：批量导入/批量校验无法逐行保证项目归属，受限成员一律拒绝。
+		if rejectProjectScopedBulk(db, c) {
+			return
+		}
 		spec, err := importKindSpecOf(kind)
 		if err != nil {
 			response.ErrorBadRequest(c, err.Error())
@@ -1247,6 +1251,10 @@ func tenantImportRuleLabel(db *gorm.DB) string {
 // handleImportCheck 用户在预览里改了某一行后，重新判定这一行（只读）。
 func handleImportCheck(db *gorm.DB, kind string) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 按项目行级权限（2026-12-30）：批量导入/批量校验无法逐行保证项目归属，受限成员一律拒绝。
+		if rejectProjectScopedBulk(db, c) {
+			return
+		}
 		var req ImportRowRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ErrorBadRequest(c, "请求参数错误")
@@ -1297,6 +1305,10 @@ func handleImportCheck(db *gorm.DB, kind string) gin.HandlerFunc {
 // handleImportRow 逐条导入一行；每行独立事务，前面失败不影响后面。
 func handleImportRow(db *gorm.DB, kind string) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 按项目行级权限（2026-12-30）：批量导入/批量校验无法逐行保证项目归属，受限成员一律拒绝。
+		if rejectProjectScopedBulk(db, c) {
+			return
+		}
 		var req ImportRowRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ErrorBadRequest(c, "请求参数错误")

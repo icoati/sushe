@@ -140,6 +140,8 @@ func handleTenantsExport(db *gorm.DB) gin.HandlerFunc {
 			query = query.Where("id IN ?", selectedIDs)
 		}
 		query = applyRoomDimensionFilters(db, c, query, "room_id")
+		// 按项目行级权限（2026-12-30）：导出范围与列表一致，只导授权项目的员工。
+		query = applyRoomRefScope(query, c, db, "room_id")
 
 		tenants := make([]Tenant, 0)
 		// 与列表同序（在租在前、新登记的在前），导出的行序与用户刚才看到的列表一致。

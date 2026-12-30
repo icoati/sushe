@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -218,6 +219,7 @@ func setupLedgerAuthRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	api.DELETE("/rental/ledgers/:id", handleLedgerDelete(db))
 
 	api.GET("/rental/ledgers/:id/members", handleLedgerMembers(db))
+	api.GET("/rental/ledgers/:id/projects", handleLedgerProjects(db))
 	api.POST("/rental/ledgers/:id/members", handleLedgerMemberAdd(db))
 	api.PUT("/rental/ledgers/:id/members/:uid", handleLedgerMemberUpdate(db))
 	api.DELETE("/rental/ledgers/:id/members/:uid", handleLedgerMemberRemove(db))
@@ -816,6 +818,8 @@ type ledgerMemberView struct {
 	Role      string      `json:"role"`
 	Status    string      `json:"status"`
 	Perms     ModulePerms `json:"perms"`
+	// Projects 该成员在本台账的「按项目」数据范围白名单；空 = 全部项目（不限）。
+	Projects  []string    `json:"projects"`
 	IsSelf    bool        `json:"is_self"`
 	JoinedAt  time.Time   `json:"joined_at"`
 	StatusCap string      `json:"status_label"`
@@ -859,12 +863,15 @@ func handleLedgerMembers(db *gorm.DB) gin.HandlerFunc {
 		out := make([]ledgerMemberView, 0, len(rows))
 		for _, m := range rows {
 			perms := m.LedgerPerms()
+			var projects []string
 			if m.Role == MemberRoleOwner {
 				perms = fullPerms()
+			} else {
+				projects = parseProjectList(m.Projects)
 			}
 			out = append(out, ledgerMemberView{
 				UserID: m.UserID, Username: usernameOf(db, m.UserID),
-				Role: m.Role, Status: m.Status, Perms: perms,
+				Role: m.Role, Status: m.Status, Perms: perms, Projects: projects,
 				IsSelf: m.UserID == userID, JoinedAt: m.CreatedAt,
 				StatusCap: memberStatusLabel(m.Status),
 			})
@@ -873,6 +880,53 @@ func handleLedgerMembers(db *gorm.DB) gin.HandlerFunc {
 			"members":  out,
 			"is_owner": owner,
 		})
+	}
+}
+
+// handleLedgerProjects 台账里出现过哪些项目（房源 + 合同的 project 去重）。
+// 用于「按项目授权」时给管理者勾选候选项；受限成员调用时只返回自己被授权的
+// 项目（不额外暴露别的项目名）。
+func handleLedgerProjects(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := c.GetUint("userID")
+		ledgerID, ok := parseLedgerIDParam(c)
+		if !ok {
+			return
+		}
+		if activeMemberOf(db, userID, ledgerID) == nil {
+			response.ErrorForbidden(c, "你不是该台账的成员")
+			return
+		}
+		if projects, restricted := memberProjectScope(db, userID, ledgerID); restricted {
+			response.Success(c, map[string]interface{}{"projects": projects})
+			return
+		}
+		seen := map[string]bool{}
+		out := make([]string, 0)
+		collect := func(p string) {
+			p = strings.TrimSpace(p)
+			if p == "" || seen[p] {
+				return
+			}
+			seen[p] = true
+			out = append(out, p)
+		}
+		var roomProjects []string
+		db.Model(&Room{}).Distinct().Where("org_id = ? AND COALESCE(project, '') <> ''", ledgerID).
+			Pluck("project", &roomProjects)
+		for _, p := range roomProjects {
+			collect(p)
+		}
+		var leaseProjects []string
+		if db.Migrator().HasTable(&Lease{}) {
+			db.Model(&Lease{}).Distinct().Where("org_id = ? AND COALESCE(project, '') <> ''", ledgerID).
+				Pluck("project", &leaseProjects)
+			for _, p := range leaseProjects {
+				collect(p)
+			}
+		}
+		sort.Strings(out)
+		response.Success(c, map[string]interface{}{"projects": out})
 	}
 }
 
@@ -983,6 +1037,9 @@ func handleLedgerMemberUpdate(db *gorm.DB) gin.HandlerFunc {
 		}
 		var req struct {
 			Perms ModulePerms `json:"perms"`
+			// Projects 按项目的数据范围白名单（2026-12-30）：null/缺省 = 不改动（兼容
+			// 旧客户端只发 perms）；[] = 清空限制（看全部项目）；["A","B"] = 只限这些项目。
+			Projects *[]string `json:"projects"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ErrorBadRequest(c, "请提供权限勾选")
@@ -994,15 +1051,29 @@ func handleLedgerMemberUpdate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorInternal(c, "保存权限失败")
 			return
 		}
+		updates := map[string]interface{}{"perms": stored}
+		// 受限项目只对正式成员生效；管理者恒为全部项目（上面已挡住 owner）。
+		var savedProjects []string
+		if req.Projects != nil {
+			savedProjects = normalizeProjectList(*req.Projects)
+			projectStored, err := marshalProjectList(savedProjects)
+			if err != nil {
+				response.ErrorInternal(c, "保存权限失败")
+				return
+			}
+			updates["projects"] = projectStored
+		} else {
+			savedProjects = parseProjectList(target.Projects)
+		}
 		if err := db.Model(&LedgerMember{}).
 			Where("org_id = ? AND user_id = ?", ledgerID, uint(targetID)).
-			Update("perms", stored).Error; err != nil {
+			Updates(updates).Error; err != nil {
 			response.ErrorInternal(c, "保存权限失败")
 			return
 		}
 		audit.Log(db, c, "rental_ledger_member_update", "ledger", ledgerID,
 			fmt.Sprintf("设置成员 %d 的模块权限", targetID))
-		response.Success(c, map[string]interface{}{"user_id": targetID, "perms": perms})
+		response.Success(c, map[string]interface{}{"user_id": targetID, "perms": perms, "projects": savedProjects})
 	}
 }
 

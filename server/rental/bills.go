@@ -3465,6 +3465,12 @@ func loadRoom(db *gorm.DB, c *gin.Context, roomID uint) (*Room, bool) {
 		response.ErrorNotFound(c, "房源不存在")
 		return nil, false
 	}
+	// 按项目行级权限：范围外的房源按「不存在」处理（租户新建/换房、抄表等所有
+	// 以 room_id 定位写入入口都经过这里）。
+	if !projectAllowed(db, c, room.LedgerID, room.Project) {
+		response.ErrorNotFound(c, "房源不存在")
+		return nil, false
+	}
 	return &room, true
 }
 

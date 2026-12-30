@@ -80,6 +80,47 @@
                   <option value="full">完全（含删除与导入）</option>
                 </select>
               </div>
+              <!-- 按项目的数据范围（2026-12-30）：空 = 全部项目；勾选后只限这些项目 -->
+              <div class="pt-2 mt-1 border-t border-border/60 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs text-foreground">数据范围（项目）</span>
+                  <label class="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
+                    <input type="checkbox" v-model="allProjects" /> 全部项目（不限）
+                  </label>
+                </div>
+                <template v-if="!allProjects">
+                  <div class="flex flex-wrap gap-1.5">
+                    <label
+                      v-for="p in projectChoices"
+                      :key="p"
+                      class="inline-flex items-center px-2 py-1 rounded-lg border cursor-pointer select-none text-xs transition-colors"
+                      :class="draftProjects.includes(p)
+                        ? 'border-brand-500 bg-brand-500/10 text-brand-600 dark:text-brand-300 font-medium'
+                        : 'border-border text-muted-foreground hover:bg-muted'"
+                    >
+                      <input type="checkbox" class="sr-only" :value="p" v-model="draftProjects" />{{ p }}
+                    </label>
+                    <span v-if="projectChoices.length === 0" class="text-[11px] text-muted-foreground">
+                      台账里还没有带项目的房源/合同，可在下方手动输入项目名。
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <input
+                      v-model="newProject"
+                      class="input-field !py-1.5 !text-xs flex-1"
+                      placeholder="输入项目名称后点「添加」（如 北京联通大厦）"
+                      @keyup.enter="addDraftProject"
+                    />
+                    <button type="button" class="btn-ghost !px-2.5 !py-1.5 text-xs shrink-0" @click="addDraftProject">添加</button>
+                  </div>
+                  <p v-if="draftProjects.length === 0" class="text-[11px] text-amber-600">
+                    当前没有勾选任何项目，保存后等同于「全部项目」；要限制范围请至少勾选一个项目。
+                  </p>
+                </template>
+                <p class="text-[11px] text-muted-foreground">
+                  限制后，该成员在这个台账里只看得到、也只改得动这些项目的房源、员工、合同与宿舍汇总。
+                </p>
+              </div>
               <div class="flex items-center gap-2 pt-1">
                 <button type="button" class="btn-brand !py-1.5 !px-3 text-xs" :disabled="saving" @click="savePerms(m.user_id)">保存权限</button>
                 <button type="button" class="text-xs text-muted-foreground hover:text-foreground" @click="editing = null">取消</button>
@@ -123,7 +164,7 @@
 import { computed, ref, watch } from 'vue'
 import Modal from './Modal.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
-import { ALL_MODULES, MODULE_LABEL, getLedgerInviteLink, getLedgerMembers, inviteMember, removeMember, setMemberPerms, type LedgerMemberView, type LedgerView } from '../api/ledger'
+import { ALL_MODULES, MODULE_LABEL, getLedgerInviteLink, getLedgerMembers, getLedgerProjects, inviteMember, removeMember, setMemberPerms, type LedgerMemberView, type LedgerView } from '../api/ledger'
 import type { ModuleKey, ModulePerm, ModulePerms } from '../api/rental'
 import { useAuthStore } from '../stores/auth'
 import { toast } from '../utils/toast'
@@ -150,6 +191,15 @@ const inviting = ref(false)
 const editing = ref<number | null>(null)
 const draft = ref<Record<string, ModulePerm | ''>>({})
 const saving = ref(false)
+// 按项目的数据范围：allProjects=true 表示不限；否则只限 draftProjects 里的项目。
+const allProjects = ref(true)
+const draftProjects = ref<string[]>([])
+const newProject = ref('')
+const projectOptions = ref<string[]>([])
+const projectChoices = computed(() => {
+  const set = new Set<string>([...projectOptions.value, ...draftProjects.value])
+  return Array.from(set)
+})
 
 const me = computed(() => Number(authStore.user?.id) || 0)
 
@@ -204,10 +254,35 @@ const confirmMessage = ref('')
 let confirmAction: (() => Promise<void>) | null = null
 
 function permSummary(m: LedgerMemberView): string {
-  const keys = ALL_MODULES.filter((k) => m.perms?.[k])
-  if (keys.length === 0) return '无权限'
-  if (keys.length === ALL_MODULES.length && ALL_MODULES.every((k) => m.perms[k] === 'full')) return '全部模块·完全'
-  return keys.map((k) => `${MODULE_LABEL[k]}·${tierLabel(m.perms[k])}`).join('、')
+  const base = (() => {
+    const keys = ALL_MODULES.filter((k) => m.perms?.[k])
+    if (keys.length === 0) return '无权限'
+    if (keys.length === ALL_MODULES.length && ALL_MODULES.every((k) => m.perms[k] === 'full')) return '全部模块·完全'
+    return keys.map((k) => `${MODULE_LABEL[k]}·${tierLabel(m.perms[k])}`).join('、')
+  })()
+  // 受限成员在摘要后标明「仅项目：xxx」，管理者/不限不额外显示。
+  if (m.role !== 'owner' && m.projects && m.projects.length > 0) {
+    return `${base} · 仅项目：${m.projects.join('、')}`
+  }
+  return base
+}
+
+async function loadProjects() {
+  if (!props.ledger) return
+  try {
+    const res = await getLedgerProjects(props.ledger.id)
+    if (res.data?.code === 0) projectOptions.value = res.data.data?.projects || []
+  } catch {
+    projectOptions.value = []
+  }
+}
+
+function addDraftProject() {
+  const name = newProject.value.trim()
+  if (!name) return
+  if (!draftProjects.value.includes(name)) draftProjects.value = [...draftProjects.value, name]
+  if (!projectOptions.value.includes(name)) projectOptions.value = [...projectOptions.value, name]
+  newProject.value = ''
 }
 
 function tierLabel(t: ModulePerm | undefined): string {
@@ -224,7 +299,10 @@ async function load() {
       members.value = res.data.data?.members || []
       isOwner.value = !!res.data.data?.is_owner
       inviteLink.value = ''
-      if (isOwner.value) void loadInviteLink()
+      if (isOwner.value) {
+        void loadInviteLink()
+        void loadProjects()
+      }
     } else {
       toast(res.data?.message || '加载成员失败', 'error')
     }
@@ -248,6 +326,9 @@ function toggleEdit(userId: number) {
   const next: Record<string, ModulePerm | ''> = {}
   for (const mod of ALL_MODULES) next[mod] = (m?.perms?.[mod] as ModulePerm) || ''
   draft.value = next
+  draftProjects.value = [...(m?.projects || [])]
+  allProjects.value = draftProjects.value.length === 0
+  newProject.value = ''
   editing.value = userId
 }
 
@@ -260,7 +341,9 @@ async function savePerms(userId: number) {
       const t = draft.value[mod]
       if (t) perms[mod as ModuleKey] = t
     }
-    const res = await setMemberPerms(props.ledger.id, userId, perms)
+    // 项目范围勾了但一个都没选 → 按「全部项目」处理（与后端空列表语义一致）。
+    const projects = allProjects.value ? [] : [...draftProjects.value]
+    const res = await setMemberPerms(props.ledger.id, userId, perms, projects)
     if (res.data?.code === 0) {
       toast('权限已保存')
       editing.value = null

@@ -422,6 +422,8 @@ func handleLeaseList(db *gorm.DB) gin.HandlerFunc {
 			response.SuccessPage(c, []leaseView{}, 0, page, pageSize)
 			return
 		}
+		// 按项目行级权限（2026-12-30）：受限成员只看得到被授权项目的合同。
+		query = applyProjectColumnScope(query, c, db)
 		if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
 			like := "%" + keyword + "%"
 			query = query.Where("(lease_no LIKE ? OR branch LIKE ? OR region LIKE ? OR project LIKE ? OR address LIKE ? OR landlord LIKE ?)",
@@ -506,6 +508,12 @@ func handleLeaseCreate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "请指定要操作的台账（ledger_id）")
 			return
 		}
+		// 按项目行级权限：新建合同必须落在被授权的项目里（仅授权一个且留空时自动归入）。
+		project, ok := normalizeProjectForWrite(db, c, writeLedger, req.Project)
+		if !ok {
+			return
+		}
+		req.Project = project
 		var dup int64
 		db.Model(&Lease{}).Where("lease_no = ? AND org_id = ?", req.LeaseNo, writeLedger).Count(&dup)
 		if dup > 0 {
@@ -557,6 +565,12 @@ func handleLeaseUpdate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, msg)
 			return
 		}
+		// 按项目行级权限：改完的合同项目必须仍在被授权范围内。
+		project, ok := normalizeProjectForWrite(db, c, lease.LedgerID, req.Project)
+		if !ok {
+			return
+		}
+		req.Project = project
 		var dup int64
 		db.Model(&Lease{}).Where("lease_no = ? AND org_id = ? AND id <> ?", req.LeaseNo, lease.LedgerID, lease.ID).Count(&dup)
 		if dup > 0 {
@@ -629,6 +643,11 @@ func findDormLease(db *gorm.DB, c *gin.Context) (*Lease, bool) {
 		response.ErrorNotFound(c, "合同不存在")
 		return nil, false
 	}
+	// 按项目行级权限：范围外的合同按「不存在」处理。
+	if !projectAllowed(db, c, lease.LedgerID, lease.Project) {
+		response.ErrorNotFound(c, "合同不存在")
+		return nil, false
+	}
 	return &lease, true
 }
 
@@ -667,6 +686,8 @@ func handleBedList(db *gorm.DB) gin.HandlerFunc {
 			response.Success(c, []bedView{})
 			return
 		}
+		// 按项目行级权限：床位随所属房间的项目。
+		query = applyRoomRefScope(query, c, db, "room_id")
 		if roomID := utils.Atoi(c.Query("room_id"), 0); roomID > 0 {
 			query = query.Where("room_id = ?", roomID)
 		}
@@ -724,6 +745,11 @@ func handleBedCreate(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		if !inLedgerScope(c, room.LedgerID) {
+			response.ErrorNotFound(c, "房源不存在")
+			return
+		}
+		// 按项目行级权限：范围外的房间不能加床位。
+		if !projectAllowed(db, c, room.LedgerID, room.Project) {
 			response.ErrorNotFound(c, "房源不存在")
 			return
 		}
@@ -853,6 +879,11 @@ func findDormBed(db *gorm.DB, c *gin.Context) (*Bed, bool) {
 		response.ErrorNotFound(c, "床位不存在")
 		return nil, false
 	}
+	// 按项目行级权限：床位随所属房间的项目。
+	if !projectAllowed(db, c, bed.LedgerID, bedProject(db, &bed)) {
+		response.ErrorNotFound(c, "床位不存在")
+		return nil, false
+	}
 	return &bed, true
 }
 
@@ -893,6 +924,8 @@ func handleCostItemList(db *gorm.DB) gin.HandlerFunc {
 			response.Success(c, []CostItem{})
 			return
 		}
+		// 按项目行级权限：费用项随所属房间（只挂合同的随合同）的项目。
+		query = applyCostItemScope(query, c, db)
 		if roomID := utils.Atoi(c.Query("room_id"), 0); roomID > 0 {
 			query = query.Where("room_id = ?", roomID)
 		}
@@ -930,12 +963,9 @@ func handleCostItemCreate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "请指定要操作的台账（ledger_id）")
 			return
 		}
-		if req.RoomID > 0 {
-			var room Room
-			if err := db.First(&room, req.RoomID).Error; err != nil || room.LedgerID != writeLedger {
-				response.ErrorNotFound(c, "房源不存在")
-				return
-			}
+		// 按项目行级权限：费用项挂靠的房间 / 合同必须在被授权项目内。
+		if !checkCostItemScope(db, c, writeLedger, &req) {
+			return
 		}
 		item := CostItem{
 			UserID: currentUserID(c), LedgerID: writeLedger,
@@ -968,6 +998,10 @@ func handleCostItemUpdate(db *gorm.DB) gin.HandlerFunc {
 		}
 		if msg := validateCostItemRequest(&req); msg != "" {
 			response.ErrorBadRequest(c, msg)
+			return
+		}
+		// 按项目行级权限：改挂到别的项目（换房间/换合同）同样要拦。
+		if !checkCostItemScope(db, c, item.LedgerID, &req) {
 			return
 		}
 		item.RoomID = req.RoomID
@@ -1019,7 +1053,46 @@ func findDormCostItem(db *gorm.DB, c *gin.Context) (*CostItem, bool) {
 		response.ErrorNotFound(c, "费用项不存在")
 		return nil, false
 	}
+	// 按项目行级权限：费用项随所属房间 / 合同的项目，范围外按「不存在」处理。
+	if !projectAllowed(db, c, item.LedgerID, costItemProject(db, &item)) {
+		response.ErrorNotFound(c, "费用项不存在")
+		return nil, false
+	}
 	return &item, true
+}
+
+// checkCostItemScope 按项目行级权限校验费用项挂靠的房间 / 合同（创建与改挂共用）。
+// 受限成员不能创建两边都不挂（未归属项目）的费用项。
+func checkCostItemScope(db *gorm.DB, c *gin.Context, ledgerID uint, req *costItemRequest) bool {
+	if req.RoomID > 0 {
+		var room Room
+		if err := db.First(&room, req.RoomID).Error; err != nil || room.LedgerID != ledgerID {
+			response.ErrorNotFound(c, "房源不存在")
+			return false
+		}
+		if !projectAllowed(db, c, room.LedgerID, room.Project) {
+			response.ErrorNotFound(c, "房源不存在")
+			return false
+		}
+	}
+	if req.LeaseID > 0 {
+		var lease Lease
+		if err := db.First(&lease, req.LeaseID).Error; err != nil || lease.LedgerID != ledgerID {
+			response.ErrorNotFound(c, "合同不存在")
+			return false
+		}
+		if !projectAllowed(db, c, lease.LedgerID, lease.Project) {
+			response.ErrorNotFound(c, "合同不存在")
+			return false
+		}
+	}
+	if req.RoomID == 0 && req.LeaseID == 0 {
+		if _, restricted := requestProjectScopes(db, c)[ledgerID]; restricted {
+			response.ErrorBadRequest(c, "请选择费用项归属的房间或合同")
+			return false
+		}
+	}
+	return true
 }
 
 // ---------------------------------------------------------------------------
@@ -1190,7 +1263,7 @@ func dormGroupKey(dim, branch, region, project string) string {
 //   - 合同月租金按**合同**的 branch/region/project 归组（合同没填时退到它名下房间的分组）；
 //   - 费用项按所属房间归组（只挂合同的按合同分组）；
 //   - 人均成本 = 组内（月租金 + 公司承担且计入人均成本的按月费用项）÷ 组内在住人数。
-func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSummary {
+func buildDormGroups(db *gorm.DB, c *gin.Context, ledgerIDs []uint, dim string) []dormGroupSummary {
 	if len(ledgerIDs) == 0 {
 		return nil
 	}
@@ -1205,9 +1278,11 @@ func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSumma
 	}
 
 	// 房间（未归档）
+	// 按项目行级权限（2026-12-30）：受限成员的分组只统计被授权项目的数据。
 	var rooms []Room
-	db.Select("id, branch, region, project, bed_capacity, lease_id").
-		Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false).Find(&rooms)
+	rq := db.Model(&Room{}).Select("id, branch, region, project, bed_capacity, lease_id").
+		Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false)
+	applyProjectColumnScope(rq, c, db).Find(&rooms)
 	roomKey := make(map[uint]string, len(rooms))
 	roomCapacity := make(map[uint]int64, len(rooms))
 	leaseKeyFromRoom := map[uint]string{}
@@ -1229,8 +1304,8 @@ func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSumma
 		N      int64
 	}
 	var bedRows []cntRow
-	db.Model(&Bed{}).Select("room_id, count(*) AS n").
-		Where("org_id IN ?", ledgerIDs).Group("room_id").Scan(&bedRows)
+	applyRoomRefScope(db.Model(&Bed{}).Select("room_id, count(*) AS n").
+		Where("org_id IN ?", ledgerIDs), c, db, "room_id").Group("room_id").Scan(&bedRows)
 	bedCount := make(map[uint]int64, len(bedRows))
 	for _, r := range bedRows {
 		bedCount[r.RoomID] = r.N
@@ -1245,7 +1320,8 @@ func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSumma
 
 	// 在租租户：按房间归组；已占床位去重
 	var tenants []Tenant
-	db.Select("id, room_id, bed_id").Where("org_id IN ? AND active = ?", ledgerIDs, true).Find(&tenants)
+	applyRoomRefScope(db.Model(&Tenant{}).Select("id, room_id, bed_id").
+		Where("org_id IN ? AND active = ?", ledgerIDs, true), c, db, "room_id").Find(&tenants)
 	tenantRoom := make(map[uint]uint, len(tenants))
 	occupied := map[string]map[uint]bool{}
 	for _, t := range tenants {
@@ -1268,7 +1344,8 @@ func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSumma
 	}
 	// 在住住户成员：按所属租户的房间归组
 	var members []TenantMember
-	db.Select("tenant_id").Where("org_id IN ? AND active = ?", ledgerIDs, true).Find(&members)
+	applyTenantRefScope(db.Model(&TenantMember{}).Select("tenant_id").
+		Where("org_id IN ? AND active = ?", ledgerIDs, true), c, db, "tenant_id").Find(&members)
 	for _, m := range members {
 		roomID := tenantRoom[m.TenantID]
 		key := roomKey[roomID]
@@ -1280,7 +1357,7 @@ func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSumma
 
 	// 合同：月租金（未过期）与费用项
 	var leases []Lease
-	db.Where("org_id IN ?", ledgerIDs).Find(&leases)
+	applyProjectColumnScope(db.Model(&Lease{}).Where("org_id IN ?", ledgerIDs), c, db).Find(&leases)
 	today := time.Now().Format("2006-01-02")
 	for _, l := range leases {
 		key := dormGroupKey(dim, l.Branch, l.Region, l.Project)
@@ -1303,8 +1380,8 @@ func buildDormGroups(db *gorm.DB, ledgerIDs []uint, dim string) []dormGroupSumma
 		Bearer  string
 	}
 	var costs []costRow
-	db.Model(&CostItem{}).Select("room_id, lease_id, amount, cycle, bearer").
-		Where("org_id IN ? AND include_in_per_capita = ?", ledgerIDs, true).Scan(&costs)
+	applyCostItemScope(db.Model(&CostItem{}).Select("room_id, lease_id, amount, cycle, bearer").
+		Where("org_id IN ? AND include_in_per_capita = ?", ledgerIDs, true), c, db).Scan(&costs)
 	for _, c := range costs {
 		if c.Bearer != dormBearerCompany {
 			continue
@@ -1349,9 +1426,10 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 			response.Success(c, summary)
 			return
 		}
-		db.Model(&Room{}).Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false).Count(&summary.Rooms)
-		db.Model(&Tenant{}).Where("org_id IN ? AND active = ?", ledgerIDs, true).Count(&summary.TenantsActive)
-		db.Model(&TenantMember{}).Where("org_id IN ? AND active = ?", ledgerIDs, true).Count(&summary.MembersActive)
+		// 按项目行级权限（2026-12-30）：受限成员的汇总口径与列表一致，只统计授权项目。
+		applyProjectColumnScope(db.Model(&Room{}).Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false), c, db).Count(&summary.Rooms)
+		applyRoomRefScope(db.Model(&Tenant{}).Where("org_id IN ? AND active = ?", ledgerIDs, true), c, db, "room_id").Count(&summary.TenantsActive)
+		applyTenantRefScope(db.Model(&TenantMember{}).Where("org_id IN ? AND active = ?", ledgerIDs, true), c, db, "tenant_id").Count(&summary.MembersActive)
 		summary.Residents = summary.TenantsActive + summary.MembersActive
 
 		// 床位：已占用 = 有在租租户绑定的床位（去重到床位）。
@@ -1361,8 +1439,8 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 			RoomID uint
 			Beds   int64
 		}
-		db.Model(&Bed{}).Select("room_id, count(*) AS beds").
-			Where("org_id IN ?", ledgerIDs).Group("room_id").Scan(&bedRows)
+		applyRoomRefScope(db.Model(&Bed{}).Select("room_id, count(*) AS beds").
+			Where("org_id IN ?", ledgerIDs), c, db, "room_id").Group("room_id").Scan(&bedRows)
 		bedsByRoom := map[uint]int64{}
 		for _, r := range bedRows {
 			bedsByRoom[r.RoomID] = r.Beds
@@ -1372,8 +1450,8 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 			Capacity int64
 		}
 		capRows := make([]capRow, 0)
-		db.Model(&Room{}).Select("id AS room_id, COALESCE(bed_capacity, 0) AS capacity").
-			Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false).Scan(&capRows)
+		applyProjectColumnScope(db.Model(&Room{}).Select("id AS room_id, COALESCE(bed_capacity, 0) AS capacity").
+			Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false), c, db).Scan(&capRows)
 		capacityByRoom := map[uint]int64{}
 		for _, r := range capRows {
 			capacityByRoom[r.RoomID] = r.Capacity
@@ -1394,8 +1472,8 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 			summary.Beds += capacity
 		}
 		var occupiedBeds int64
-		db.Model(&Tenant{}).Select("COALESCE(count(DISTINCT bed_id), 0)").
-			Where("org_id IN ? AND active = ? AND bed_id > 0", ledgerIDs, true).Scan(&occupiedBeds)
+		applyRoomRefScope(db.Model(&Tenant{}).Select("COALESCE(count(DISTINCT bed_id), 0)").
+			Where("org_id IN ? AND active = ? AND bed_id > 0", ledgerIDs, true), c, db, "room_id").Scan(&occupiedBeds)
 		summary.OccupiedBeds = occupiedBeds
 		if summary.Beds > summary.OccupiedBeds {
 			summary.VacantBeds = summary.Beds - summary.OccupiedBeds
@@ -1406,7 +1484,7 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 
 		// 合同：总数、已过期、60 天内到期。
 		var leases []Lease
-		db.Where("org_id IN ?", ledgerIDs).Find(&leases)
+		applyProjectColumnScope(db.Model(&Lease{}).Where("org_id IN ?", ledgerIDs), c, db).Find(&leases)
 		summary.Leases = int64(len(leases))
 		today := time.Now().Format("2006-01-02")
 		for _, l := range leases {
@@ -1435,8 +1513,8 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 			Bearer string
 		}
 		costRows := make([]costRow, 0)
-		db.Model(&CostItem{}).Select("amount, cycle, bearer").
-			Where("org_id IN ? AND include_in_per_capita = ?", ledgerIDs, true).Scan(&costRows)
+		applyCostItemScope(db.Model(&CostItem{}).Select("amount, cycle, bearer").
+			Where("org_id IN ? AND include_in_per_capita = ?", ledgerIDs, true), c, db).Scan(&costRows)
 		for _, r := range costRows {
 			if r.Bearer != dormBearerCompany {
 				continue
@@ -1449,7 +1527,7 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 		}
 		// 2026-12-30：按分公司/区域/项目拆分（?group_by=branch|region|project）
 		if dim := strings.TrimSpace(c.Query("group_by")); dim == "branch" || dim == "region" || dim == "project" {
-			summary.Groups = buildDormGroups(db, ledgerIDs, dim)
+			summary.Groups = buildDormGroups(db, c, ledgerIDs, dim)
 		}
 		response.Success(c, summary)
 	}

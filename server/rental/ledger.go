@@ -102,6 +102,10 @@ type LedgerMember struct {
 	Role      string    `gorm:"size:16;not null;default:member" json:"role"`
 	Status    string    `gorm:"size:16;not null;default:active;index" json:"status"`
 	Perms     string    `json:"perms"` // 模块勾选 JSON，形如 {"rooms":"view"}
+	// Projects 按项目行级权限的白名单（2026-12-30）：JSON 数组，形如
+	// ["北京联通大厦","东海中心002"]。空串 / 空数组 = 不限项目（看全部）；
+	// 仅对 role=member 生效，管理者（owner）恒为不限。详见 project_scope.go。
+	Projects  string    `gorm:"column:projects" json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -398,6 +402,9 @@ type LedgerView struct {
 	Role        string      `json:"role"`   // owner / member
 	Status      string      `json:"status"` // active / pending / rejected
 	Perms       ModulePerms `json:"perms"`  // 我在本台账的模块勾选
+	// Projects 我在本台账的「按项目」数据范围：空 = 全部项目（不限）；
+	// 非空 = 只看得到 / 只改得动这些项目的数据（见 project_scope.go）。
+	Projects    []string    `json:"projects"`
 	MemberCount int64       `json:"member_count"`
 }
 
@@ -439,8 +446,11 @@ func visibleLedgers(db *gorm.DB, userID uint) ([]LedgerView, error) {
 	for _, l := range ledgers {
 		m := byID[l.ID]
 		perms := m.LedgerPerms()
+		var projects []string
 		if m.Role == MemberRoleOwner {
 			perms = fullPerms()
+		} else {
+			projects = parseProjectList(m.Projects)
 		}
 		var count int64
 		db.Model(&LedgerMember{}).
@@ -448,7 +458,7 @@ func visibleLedgers(db *gorm.DB, userID uint) ([]LedgerView, error) {
 		out = append(out, LedgerView{
 			ID: l.ID, Name: l.Name, Kind: l.Kind,
 			OwnerUserID: l.OwnerUserID, OwnerName: usernameOf(db, l.OwnerUserID),
-			Role: m.Role, Status: m.Status, Perms: perms, MemberCount: count,
+			Role: m.Role, Status: m.Status, Perms: perms, Projects: projects, MemberCount: count,
 		})
 	}
 	// 个人台账排最前。

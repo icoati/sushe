@@ -538,6 +538,10 @@ type tenantBatchItem struct {
 // 完全一致，不会出现「CSV 导入建档、粘贴识别又建一条」的分裂。
 func handleTenantsBatch(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 按项目行级权限：批量入库无法逐行保证项目归属，受限成员一律拒绝（同导入）。
+		if rejectProjectScopedBulk(db, c) {
+			return
+		}
 		var req struct {
 			Items []tenantBatchItem `json:"items"`
 		}

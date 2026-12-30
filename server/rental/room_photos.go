@@ -268,6 +268,11 @@ func findUserRoomPhoto(db *gorm.DB, c *gin.Context) (*RoomPhoto, bool) {
 		response.ErrorNotFound(c, "照片不存在")
 		return nil, false
 	}
+	// 按项目行级权限：房源照片随所属房间的项目，范围外按「不存在」处理。
+	if !projectAllowed(db, c, item.LedgerID, roomProjectOf(db, item.RoomID)) {
+		response.ErrorNotFound(c, "照片不存在")
+		return nil, false
+	}
 	return &item, true
 }
 

@@ -29,6 +29,12 @@ export interface LedgerView {
   status: LedgerMemberStatus
   /** 我在这个台账里的模块勾选（管理者恒为全部 full） */
   perms: ModulePerms
+  /**
+   * 我在这个台账的「按项目」数据范围（2026-12-30）：
+   * 空数组 = 全部项目（不限，管理者恒为此）；非空 = 只看得到/只改得动这些项目的
+   * 房源、员工与合同。
+   */
+  projects: string[]
   member_count: number
 }
 
@@ -39,6 +45,8 @@ export interface LedgerMemberView {
   role: LedgerRole
   status: LedgerMemberStatus
   perms: ModulePerms
+  /** 按项目的数据范围白名单；空 = 全部项目（不限） */
+  projects: string[]
   is_self: boolean
   joined_at: string
   status_label: string
@@ -162,9 +170,22 @@ export function inviteMember(id: number, username: string) {
   return request.post(`/api/rental/ledgers/${id}/members`, { username })
 }
 
-/** 设置某成员的模块权限（仅管理者）。 */
-export function setMemberPerms(id: number, userId: number, perms: ModulePerms) {
-  return request.put(`/api/rental/ledgers/${id}/members/${userId}`, { perms })
+/**
+ * 设置某成员的模块权限与「按项目」数据范围（仅管理者）。
+ * `projects` 传数组：[] = 全部项目（不限）；["A","B"] = 只限这些项目；
+ * 不传（undefined）= 保持原有项目范围不变。
+ */
+export function setMemberPerms(id: number, userId: number, perms: ModulePerms, projects?: string[]) {
+  const body: Record<string, unknown> = { perms }
+  if (projects !== undefined) body.projects = projects
+  return request.put(`/api/rental/ledgers/${id}/members/${userId}`, body)
+}
+
+/** 台账里出现过的项目列表（房源 + 合同的 project 去重；受限成员只会拿到自己授权的项目）。 */
+export function getLedgerProjects(id: number) {
+  return request.get<{ code: number; message?: string; data: { projects: string[] } }>(
+    `/api/rental/ledgers/${id}/projects`,
+  )
 }
 
 /**

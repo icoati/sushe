@@ -1115,6 +1115,10 @@ func roomHeaderSlots(header []string) (roomSlots, bool) {
 // 逐行处理：错误行跳过并记录，不影响其他行。
 func handleRoomsImport(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 按项目行级权限（2026-12-30）：批量导入/批量校验无法逐行保证项目归属，受限成员一律拒绝。
+		if rejectProjectScopedBulk(db, c) {
+			return
+		}
 		fileHeader, err := c.FormFile("file")
 		if err != nil {
 			response.ErrorBadRequest(c, "请选择要导入的 CSV 文件")
@@ -1560,6 +1564,10 @@ func describeTenantHeaderMismatch(header []string) string {
 // 不影响其他行。房源必须已存在（请先用房源导入建档），不自动建房。
 func handleTenantsImport(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 按项目行级权限（2026-12-30）：批量导入/批量校验无法逐行保证项目归属，受限成员一律拒绝。
+		if rejectProjectScopedBulk(db, c) {
+			return
+		}
 		fileHeader, err := c.FormFile("file")
 		if err != nil {
 			response.ErrorBadRequest(c, "请选择要导入的 CSV 文件")

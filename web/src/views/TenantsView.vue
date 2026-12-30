@@ -15,6 +15,16 @@
       </template>
     </PageHeader>
 
+    <!-- 按项目行级权限（2026-12-30）：受限成员提示当前可见的项目范围 -->
+    <div
+      v-if="ledgerStore.projectRestricted"
+      class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground bg-muted/60 rounded-xl px-3 py-2 mb-2"
+    >
+      <span>当前账号仅可查看与操作项目：</span>
+      <span class="font-medium text-foreground">{{ ledgerStore.currentProjects.join('、') }}</span>
+      <span class="text-[11px]">（如需调整请联系台账管理者）</span>
+    </div>
+
     <!-- 筛选：桌面平铺，手机收成一行摘要 -->
     <FilterPanel ref="filterRef" :summary="tenantsFilterSummary" :active-count="tenantsFilterCount">
       <div class="flex flex-wrap items-center gap-3">

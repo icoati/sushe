@@ -564,6 +564,11 @@ func findUserRoomItem(db *gorm.DB, c *gin.Context) (*RoomItem, bool) {
 		response.ErrorNotFound(c, "物品不存在")
 		return nil, false
 	}
+	// 按项目行级权限：物品随所属房间的项目，范围外按「不存在」处理。
+	if !projectAllowed(db, c, item.LedgerID, roomProjectOf(db, item.RoomID)) {
+		response.ErrorNotFound(c, "物品不存在")
+		return nil, false
+	}
 	return &item, true
 }
 
@@ -582,6 +587,14 @@ func findUserRoomItemPhoto(db *gorm.DB, c *gin.Context) (*RoomItemPhoto, bool) {
 	if !inLedgerScope(c, item.LedgerID) {
 		response.ErrorNotFound(c, "照片不存在")
 		return nil, false
+	}
+	// 按项目行级权限：物品照片随物品所属房间的项目。
+	var owner RoomItem
+	if err := db.Select("room_id").First(&owner, item.RoomItemID).Error; err == nil {
+		if !projectAllowed(db, c, item.LedgerID, roomProjectOf(db, owner.RoomID)) {
+			response.ErrorNotFound(c, "照片不存在")
+			return nil, false
+		}
 	}
 	return &item, true
 }

@@ -188,6 +188,8 @@ func roomListQuery(db *gorm.DB, c *gin.Context) (*gorm.DB, bool) {
 	if empty {
 		return query, true
 	}
+	// 按项目行级权限（2026-12-30）：受限成员只看得到被授权项目的房间。
+	query = applyProjectColumnScope(query, c, db)
 	query = applyRoomDimensionFilters(db, c, query, "")
 	if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
 		like := "%" + keyword + "%"
@@ -336,6 +338,18 @@ func handleRoomCreate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, msg)
 			return
 		}
+		// 按项目行级权限：只能绑到被授权项目的合同上（否则合同租金等会跟着串出权限范围）。
+		if !leaseBindable(db, c, writeLedger, req.LeaseID) {
+			response.ErrorBadRequest(c, "绑定的合同不存在")
+			return
+		}
+		// 按项目行级权限：受限成员新建时必须落在被授权的项目里（仅授权一个项目且
+		// 留空时自动归到该项目）。
+		project, ok := normalizeProjectForWrite(db, c, writeLedger, req.Project)
+		if !ok {
+			return
+		}
+		req.Project = project
 		var dup int64
 		// 共享后 (小区, 房号) 在同一台账内唯一，先查重再落库（唯一索引由迁移
 		// 管理，不能只依赖约束报错）。查重必须限定本次写入的台账：别的台账
@@ -406,6 +420,18 @@ func handleRoomUpdate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, msg)
 			return
 		}
+		// 按项目行级权限：只能绑到被授权项目的合同上。
+		if !leaseBindable(db, c, room.LedgerID, req.LeaseID) {
+			response.ErrorBadRequest(c, "绑定的合同不存在")
+			return
+		}
+		// 按项目行级权限：改完之后的项目必须仍在被授权范围内（不能把房间改挂到
+		// 别的项目，否则等于把数据搬出自己的权限边界）。
+		project, ok := normalizeProjectForWrite(db, c, room.LedgerID, req.Project)
+		if !ok {
+			return
+		}
+		req.Project = project
 		referralMode, referralValue, refMsg := normalizeReferral(db, req.ReferralMode, req.ReferralValue, req.DefaultRent)
 		if refMsg != "" {
 			response.ErrorBadRequest(c, refMsg)
@@ -528,6 +554,8 @@ func handleRoomBatchDelete(db *gorm.DB) gin.HandlerFunc {
 		var rooms []Room
 		query, empty := scopeLedger(db.Where("id IN ?", ids), c)
 		if !empty {
+			// 按项目行级权限：范围外的房源查不出来，后面按「不存在或无权操作」跳过。
+			query = applyProjectColumnScope(query, c, db)
 			if err := query.Find(&rooms).Error; err != nil {
 				response.ErrorInternal(c, "查询房源失败")
 				return
@@ -593,6 +621,8 @@ func handleRoomBatchSetArchived(db *gorm.DB, archived bool) gin.HandlerFunc {
 		var rooms []Room
 		query, empty := scopeLedger(db.Where("id IN ?", ids), c)
 		if !empty {
+			// 按项目行级权限：范围外的房源查不出来，后面按「不存在或无权操作」跳过。
+			query = applyProjectColumnScope(query, c, db)
 			if err := query.Find(&rooms).Error; err != nil {
 				response.ErrorInternal(c, "查询房源失败")
 				return
@@ -842,6 +872,11 @@ func findUserRoom(db *gorm.DB, c *gin.Context) (*Room, bool) {
 		return nil, false
 	}
 	if !inLedgerScope(c, room.LedgerID) {
+		response.ErrorNotFound(c, "房源不存在")
+		return nil, false
+	}
+	// 按项目行级权限：受限成员访问别的项目的房源一律按「不存在」处理。
+	if !projectAllowed(db, c, room.LedgerID, room.Project) {
 		response.ErrorNotFound(c, "房源不存在")
 		return nil, false
 	}

@@ -72,6 +72,15 @@ export const useLedgerStore = defineStore('ledger', () => {
   /** 我在当前台账里的模块权限（管理者由后端直接给全部 full）。 */
   const currentPerms = computed<ModulePerms>(() => current.value?.perms ?? {})
 
+  /**
+   * 我在当前台账的「按项目」数据范围（2026-12-30）：空数组 = 全部项目（不限）；
+   * 非空 = 只看得到 / 只改得动这些项目的房源、员工、合同与汇总。管理者恒为空。
+   */
+  const currentProjects = computed<string[]>(() => current.value?.projects ?? [])
+
+  /** 当前账号是否被限制了项目范围（页面用来提示「仅可查看项目：xxx」）。 */
+  const projectRestricted = computed<boolean>(() => currentProjects.value.length > 0)
+
   /** 进业务区的底线：有任何一个能用的台账。 */
   const canRead = computed(() => activeLedgers.value.length > 0)
 
@@ -203,6 +212,8 @@ export const useLedgerStore = defineStore('ledger', () => {
     current,
     currentLedgerId,
     currentPerms,
+    currentProjects,
+    projectRestricted,
     isPersonal,
     isOwner,
     canRead,

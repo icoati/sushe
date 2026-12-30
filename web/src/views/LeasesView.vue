@@ -6,7 +6,17 @@
       </template>
     </PageHeader>
 
-    <!-- 概览卡片 -->
+    <!-- 按项目行级权限（2026-12-30）：受限成员提示当前可见的项目范围 -->
+    <div
+      v-if="ledgerStore.projectRestricted"
+      class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground bg-muted/60 rounded-xl px-3 py-2 mb-2"
+    >
+      <span>当前账号仅可查看与操作项目：</span>
+      <span class="font-medium text-foreground">{{ ledgerStore.currentProjects.join('、') }}</span>
+      <span class="text-[11px]">（如需调整请联系台账管理者）</span>
+    </div>
+
+        <!-- 概览卡片 -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
       <div class="surface rounded-2xl px-4 py-3">
         <div class="text-xs text-muted-foreground">合同总数</div>

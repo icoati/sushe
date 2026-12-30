@@ -200,6 +200,8 @@ func handleTenantList(db *gorm.DB) gin.HandlerFunc {
 			response.SuccessPage(c, []tenantRow{}, 0, page, pageSize)
 			return
 		}
+		// 按项目行级权限（2026-12-30）：员工跟随所属房间的项目，房间在范围外就看不到。
+		query = applyRoomRefScope(query, c, db, "room_id")
 		if keyword != "" {
 			like := "%" + keyword + "%"
 			query = query.Where("name LIKE ? OR phone LIKE ? OR tags LIKE ?", like, like, like)
@@ -1053,6 +1055,8 @@ func handleTenantBatchDelete(db *gorm.DB) gin.HandlerFunc {
 		var tenants []Tenant
 		query, empty := scopeLedger(db.Where("id IN ?", ids), c)
 		if !empty {
+			// 按项目行级权限：范围外的员工查不出来，后面按「不存在或无权操作」跳过。
+			query = applyRoomRefScope(query, c, db, "room_id")
 			if err := query.Find(&tenants).Error; err != nil {
 				response.ErrorInternal(c, "查询租户失败")
 				return
@@ -1116,6 +1120,11 @@ func findUserTenant(db *gorm.DB, c *gin.Context) (*Tenant, bool) {
 		return nil, false
 	}
 	if !inLedgerScope(c, tenant.LedgerID) {
+		response.ErrorNotFound(c, "租户不存在")
+		return nil, false
+	}
+	// 按项目行级权限：员工按所属房间的项目判定，范围外按「不存在」处理。
+	if !tenantProjectAllowed(db, c, &tenant) {
 		response.ErrorNotFound(c, "租户不存在")
 		return nil, false
 	}
