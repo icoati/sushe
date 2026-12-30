@@ -2,6 +2,7 @@
 package rental
 
 import (
+	"strings"
 	"time"
 
 	"smallgo/server/logger"
@@ -167,36 +168,46 @@ func handleStats(db *gorm.DB) gin.HandlerFunc {
 			filterBillTenantContactsForViewer(db, c.GetUint("userID"), &recent[i])
 		}
 
-		// 租约到期提醒：在租租户中 60 天内到期（含已过期），按到期日升序。
+		// 租约到期提醒（2026-12-30 改口径）：以「房源」的租赁信息为准——员工宿舍里
+		// 一间房 = 一份整租合同，到期日取房源上的 end_date（原先是取住宿员工个人的
+		// lease_end_date，与房源租赁信息脱节）。60 天内到期（含已过期），按到期日升序；
+		// 已归档房源不计；按项目权限收窄（受限成员只看到授权项目）。
 		deadline := time.Now().AddDate(0, 0, 60).Format("2006-01-02")
 		leaseDue := make([]gin.H, 0)
-		var dueTenants []Tenant
-		if failStats("lease_due", db.Where("active = ? AND lease_end_date <> '' AND lease_end_date <= ? AND org_id IN ?",
-			true, deadline, ledgerIDs).Order("lease_end_date ASC").Limit(20).Find(&dueTenants).Error) {
+		var dueRooms []Room
+		dq := db.Where("org_id IN ? AND COALESCE(archived, 0) = ? AND COALESCE(end_date, '') <> '' AND end_date <= ?",
+			ledgerIDs, false, deadline)
+		dq = applyProjectColumnScope(dq, c, db)
+		if failStats("lease_due", dq.Order("end_date ASC").Limit(20).Find(&dueRooms).Error) {
 			return
 		}
-		if len(dueTenants) > 0 {
-			roomNoOf := map[uint]string{}
-			var rooms []Room
-			if failStats("lease_due_rooms", db.Where("org_id IN ?", ledgerIDs).Find(&rooms).Error) {
-				return
-			}
-			for _, r := range rooms {
-				roomNoOf[r.ID] = r.RoomNo
-			}
+		if len(dueRooms) > 0 {
 			today := time.Now().Format("2006-01-02")
-			t0, _ := time.Parse("2006-01-02", today)
-			for _, t := range dueTenants {
-				d, err := time.Parse("2006-01-02", t.LeaseEndDate)
+			t0, _ := time.ParseInLocation("2006-01-02", today, time.Local)
+			for _, r := range dueRooms {
+				d, err := time.ParseInLocation("2006-01-02", r.EndDate, time.Local)
 				days := 0
 				if err == nil {
 					days = int(d.Sub(t0).Hours() / 24)
 				}
+				// 展示名：项目名称优先，没填回落小区 / 分公司 / 房号（与宿舍房源位置列主标题同口径）
+				name := strings.TrimSpace(r.Project)
+				if name == "" {
+					name = strings.TrimSpace(r.Community)
+				}
+				if name == "" {
+					name = strings.TrimSpace(r.Branch)
+				}
+				if name == "" {
+					name = r.RoomNo
+				}
 				leaseDue = append(leaseDue, gin.H{
-					"id":             t.ID,
-					"name":           t.Name,
-					"room_no":        roomNoOf[t.RoomID],
-					"lease_end_date": t.LeaseEndDate,
+					"id":             r.ID,
+					"room_id":        r.ID,
+					"name":           name,
+					"room_no":        r.RoomNo,
+					"room_label":     roomLocationLabel(r),
+					"lease_end_date": r.EndDate,
 					"days_left":      days,
 				})
 			}

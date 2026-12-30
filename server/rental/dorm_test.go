@@ -811,3 +811,49 @@ func TestDormSplitImportStaffNames(t *testing.T) {
 		}
 	}
 }
+
+// TestDormStatsLeaseDueUsesRoomEndDate：总览「租约到期提醒」按房源的租赁信息（end_date）算，
+// 不再取住宿员工个人的 lease_end_date；归档房源不提醒；已过期也在提醒里（升序在前）。
+func TestDormStatsLeaseDueUsesRoomEndDate(t *testing.T) {
+	env := setupEnv(t)
+	today := time.Now()
+	soon := today.AddDate(0, 0, 30).Format("2006-01-02")
+	far := today.AddDate(0, 0, 180).Format("2006-01-02")
+	past := today.AddDate(0, 0, -5).Format("2006-01-02")
+
+	roomSoon := seedDormRoom(t, env, "A-101", 2, 1000)
+	if err := env.db.Model(&Room{}).Where("id = ?", roomSoon).
+		Updates(map[string]interface{}{"project": "项目甲", "end_date": soon}).Error; err != nil {
+		t.Fatalf("update room: %v", err)
+	}
+	// 员工个人 lease_end_date 很远 → 不应影响房源的合同到期提醒
+	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomSoon, Name: "员工甲", Active: true, LeaseEndDate: far})
+
+	// 已归档房源不提醒
+	roomArchived := seedDormRoom(t, env, "A-102", 2, 1000)
+	env.db.Model(&Room{}).Where("id = ?", roomArchived).
+		Updates(map[string]interface{}{"end_date": soon, "archived": true})
+
+	// 已过期的房源照样在提醒里
+	roomPast := seedDormRoom(t, env, "A-103", 2, 1000)
+	env.db.Model(&Room{}).Where("id = ?", roomPast).
+		Updates(map[string]interface{}{"project": "项目乙", "end_date": past})
+
+	w := env.do(http.MethodGet, "/api/rental/stats?ledger_id=1", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("stats: %d %s", w.Code, w.Body.String())
+	}
+	data := field(t, decodeBody(t, w), "data").(map[string]interface{})
+	due, _ := data["lease_due"].([]interface{})
+	if len(due) != 2 {
+		t.Fatalf("期望 2 条到期提醒（项目乙已过期、项目甲 30 天后），实际 %v", due)
+	}
+	first := due[0].(map[string]interface{})
+	if first["room_no"] != "A-103" || num(first["days_left"]) != -5 || first["name"] != "项目乙" {
+		t.Fatalf("第一条应为已过期 5 天的 A-103/项目乙，实际 %v", first)
+	}
+	second := due[1].(map[string]interface{})
+	if second["name"] != "项目甲" || second["room_no"] != "A-101" || num(second["days_left"]) != 30 {
+		t.Fatalf("第二条应为 30 天后到期的 项目甲/A-101，实际 %v", second)
+	}
+}

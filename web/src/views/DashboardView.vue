@@ -182,26 +182,26 @@
         </div>
       </div>
 
-      <!-- 租约到期（60 天内含已过期） -->
+      <!-- 租约到期（60 天内含已过期）：2026-12-30 改按房源的租赁信息（一间房 = 一份整租合同），不再按住宿员工个人到期日 -->
       <div class="surface rounded-2xl p-3 sm:p-6">
         <div class="flex items-center justify-between mb-2.5 sm:mb-4">
           <h3 class="text-sm sm:text-base font-bold text-foreground">
-            <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="hover:text-brand-600 dark:hover:text-brand-300" title="查看住宿员工">租约到期提醒</RouterLink>
+            <RouterLink to="/admin/rooms" class="hover:text-brand-600 dark:hover:text-brand-300" title="查看宿舍房源">租约到期提醒</RouterLink>
           </h3>
-          <RouterLink :to="{ path: '/admin/tenants', query: { active: '1' } }" class="badge shrink-0 hover:underline" :class="leaseDue.length ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300' : 'bg-muted text-muted-foreground'" title="查看住宿员工">
-            {{ leaseDue.length ? `${leaseDue.length} 户` : '暂无' }}
+          <RouterLink to="/admin/rooms" class="badge shrink-0 hover:underline" :class="leaseDue.length ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300' : 'bg-muted text-muted-foreground'" title="查看宿舍房源">
+            {{ leaseDue.length ? `${leaseDue.length} 间` : '暂无' }}
           </RouterLink>
         </div>
-        <RouterLink v-if="!leaseDue.length" :to="{ path: '/admin/tenants', query: { active: '1' } }" class="block text-sm text-muted-foreground py-4 text-center hover:text-brand-600 dark:hover:text-brand-300 transition-colors" title="查看住宿员工">
-          60 天内没有到期的租约。
+        <RouterLink v-if="!leaseDue.length" to="/admin/rooms" class="block text-sm text-muted-foreground py-4 text-center hover:text-brand-600 dark:hover:text-brand-300 transition-colors" title="查看宿舍房源">
+          60 天内没有到期的房源合同。
         </RouterLink>
         <div v-else class="-mx-2 space-y-1.5">
           <RouterLink
             v-for="t in leaseDue"
             :key="t.id"
-            :to="{ path: '/admin/tenants', query: { active: '1', keyword: t.name } }"
+            :to="{ path: '/admin/rooms', query: { keyword: t.room_no } }"
             class="flex items-center justify-between rounded-xl border border-border bg-surface/80 px-3 py-2 group hover:border-brand-400/60 hover:bg-brand-500/[0.04] transition-colors"
-            :title="`查看住宿员工 ${t.name}`"
+            :title="`查看房源 ${t.name} ${t.room_no}`"
           >
             <div class="min-w-0">
               <span class="text-sm font-semibold text-foreground">{{ t.name }}</span>
