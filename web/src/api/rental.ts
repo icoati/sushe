@@ -136,8 +136,23 @@ export interface Room {
   commute_note?: string
   /** 床位容量 */
   bed_capacity?: number
-  /** 绑定的租赁合同 ID */
-  lease_id?: number
+  // ---- 房源级租赁信息（2026-12-30：员工宿舍以房源为合同单位）----
+  /** 起租期（YYYY-MM-DD） */
+  start_date?: string
+  /** 到期日（YYYY-MM-DD） */
+  end_date?: string
+  /** 月租金（整套月租，元） */
+  monthly_rent?: number
+  /** 押金（元） */
+  deposit?: number
+  /** 中介费（元） */
+  agency_fee?: number
+  /** 中介费周期：一次性 / 月 / 季 / 年 */
+  agency_fee_cycle?: string
+  /** 是否已签订租赁合同 */
+  signed?: boolean
+  /** 出租方（名称或联系方式） */
+  landlord?: string
   // ---- 宿舍派生字段（后端批量计算，不落库）----
   /** 在住人数（在住租户 + 在住住户成员） */
   resident_count?: number
@@ -145,16 +160,10 @@ export interface Room {
   occupied_beds?: number
   /** 空置床位数 */
   vacant_beds?: number
-  /** 该房月租金（优先合同租金，其次房间默认租金） */
-  monthly_rent?: number
   /** 人均成本（元/月/人） */
   per_capita_cost?: number
-  /** 绑定合同的编号 */
-  lease_no?: string
-  /** 绑定合同的到期日 */
-  lease_end_date?: string
-  /** 距合同到期天数（-1 = 未填到期日） */
-  days_to_lease_end?: number
+  /** 距合同到期天数（到期日 − 今天；-1 = 未填到期日） */
+  days_to_end?: number
 }
 
 /** 房间当前生效的计费与缴费设置（后端按在租租户 → 全局默认解析，v0.2.3 起）。 */

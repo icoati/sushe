@@ -440,14 +440,53 @@
               <input v-model.number="form.bed_capacity" type="number" step="1" min="0" class="input-field !py-2 mt-1" placeholder="如 12" />
             </label>
           </div>
-          <label class="block">
-            <span class="text-[11px] text-muted-foreground">归属租赁合同</span>
-            <select v-model.number="form.lease_id" class="input-field !py-2 mt-1">
-              <option :value="0">不绑定合同</option>
-              <option v-for="l in leaseOptions" :key="l.id" :value="l.id">{{ l.lease_no }}（{{ l.region || '—' }}{{ l.project ? ' / ' + l.project : '' }}）</option>
-            </select>
-            <p class="text-[11px] text-muted-foreground mt-1">在「租赁合同」里维护租期与月租金，房间的月租金与人均成本按合同计算。</p>
-          </label>
+          <!-- 房源级租赁信息（2026-12-30：员工宿舍以房源为合同单位，不再单独维护合同） -->
+          <div class="rounded-lg bg-muted/50 p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs font-semibold text-muted-foreground">租赁信息（一间房 = 一份整租合同）</p>
+              <label class="flex items-center gap-1.5 text-xs text-foreground cursor-pointer select-none">
+                <input v-model="form.signed" type="checkbox" class="h-3.5 w-3.5 rounded border-border" /> 已签订租赁合同
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block">
+                <span class="text-[11px] text-muted-foreground">起租期</span>
+                <DateField v-model="form.start_date" type="date" placeholder="选填" class="mt-1 !py-2" />
+              </label>
+              <label class="block">
+                <span class="text-[11px] text-muted-foreground">到期日</span>
+                <DateField v-model="form.end_date" type="date" placeholder="选填" class="mt-1 !py-2" />
+              </label>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+              <label class="block">
+                <span class="text-[11px] text-muted-foreground">月租金（元/月）</span>
+                <input v-model.number="form.monthly_rent" type="number" step="0.01" min="0" class="input-field !py-2 mt-1" placeholder="整套月租" />
+              </label>
+              <label class="block">
+                <span class="text-[11px] text-muted-foreground">押金（元）</span>
+                <input v-model.number="form.deposit" type="number" step="0.01" min="0" class="input-field !py-2 mt-1" placeholder="一次性可退" />
+              </label>
+              <label class="block">
+                <span class="text-[11px] text-muted-foreground">中介费（元）</span>
+                <input v-model.number="form.agency_fee" type="number" step="0.01" min="0" class="input-field !py-2 mt-1" placeholder="选填" />
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block">
+                <span class="text-[11px] text-muted-foreground">中介费周期</span>
+                <select v-model="form.agency_fee_cycle" class="input-field !py-2 mt-1">
+                  <option value="">一次性</option>
+                  <option v-for="c in DORM_CYCLES" :key="c" :value="c">{{ c }}</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="text-[11px] text-muted-foreground">出租方</span>
+                <input v-model="form.landlord" class="input-field !py-2 mt-1" placeholder="房东 / 出租方名称或联系方式" />
+              </label>
+            </div>
+            <p class="text-[11px] text-muted-foreground">月租金与人均成本按这里的月租金核算（没填时回落「默认租金」）；到期日用于到期提醒。</p>
+          </div>
         </div>
         <div>
           <label class="text-xs font-semibold text-muted-foreground block mb-1.5">标签</label>
@@ -777,6 +816,7 @@ import RoomApplyLinkModal from '../components/RoomApplyLinkModal.vue'
 import RoomApplicationsModal from '../components/RoomApplicationsModal.vue'
 import RoomMoveModal from '../components/RoomMoveModal.vue'
 import RoomReceiptSettingsCard from '../components/RoomReceiptSettingsCard.vue'
+import DateField from '../components/DateField.vue'
 import { useLedgerStore } from '../stores/ledger'
 import { toast } from '../utils/toast'
 import { formatDateTime } from '../utils/datetime'
@@ -794,7 +834,7 @@ import {
   getRoomApplications, getRooms, updateRoom,
   type HouseType, type Room, type RoomApplyLink, type RoomView, type SortOrder,
 } from '../api/rental'
-import { getLeases, DORM_GENDERS, type LeaseRow } from '../api/dorm'
+import { DORM_GENDERS, DORM_CYCLES } from '../api/dorm'
 import { BILLING_MODULES_ENABLED as billingEnabled, SELF_SERVICE_ENABLED as selfServiceEnabled } from '../utils/features'
 
 const route = useRoute()
@@ -953,19 +993,6 @@ const saving = ref(false)
 const formError = ref('')
 const form = ref<Partial<Room>>({})
 
-// 宿舍扩展（2026-12-29）：归属租赁合同下拉。一份合同可含多间房，
-// 房间绑合同后月租金与人均成本按合同租金计算。
-const leaseOptions = ref<LeaseRow[]>([])
-async function loadLeaseOptions() {
-  try {
-    const res = await getLeases({ page: 1, pageSize: 200 })
-    const data = res.data?.data
-    leaseOptions.value = (data?.items || []) as LeaseRow[]
-  } catch {
-    leaseOptions.value = []
-  }
-}
-
 // 房源类型：小区住宅 / 自建房·民房。位置字段始终显示且选填，房号必填。
 // 新数据以 house_type 为准；旧数据没有该字段时按楼栋/单元/楼层是否全空推断。
 const houseType = ref<'estate' | 'rural'>('estate')
@@ -1018,7 +1045,7 @@ function priceText(r: RoomView): string {
   return parts.length ? parts.join(' / ') : '—'
 }
 
-// 宿舍信息列：把「区域 / 项目 / 房型 / 性别限制 / 通勤 / 合同」拼成可读的几行。
+// 宿舍信息列：把「区域 / 项目 / 房型 / 性别限制 / 通勤 / 租期」拼成可读的几行。
 // 台账原表里这些信息散在多列，列表上按行展示方便核对。
 function dormInfo(r: RoomView): string[] {
   const lines: string[] = []
@@ -1036,9 +1063,8 @@ function dormInfo(r: RoomView): string[] {
   if (r.distance_km) commute.push(`距项目 ${numText(r.distance_km)}km`)
   if (r.commute_minutes) commute.push(`通勤 ${r.commute_minutes}分钟`)
   if (commute.length) lines.push(commute.join(' · '))
-  if (r.lease_no) {
-    const end = r.lease_end_date ? ` 至 ${r.lease_end_date}` : ''
-    lines.push(`合同 ${r.lease_no}${end}`)
+  if (r.start_date || r.end_date) {
+    lines.push(`租期 ${r.start_date || '—'} ~ ${r.end_date || '—'}`)
   }
   return lines
 }
@@ -1077,7 +1103,9 @@ function openCreate() {
     branch: '', region: '', project: '',
     gender_restriction: '', room_type: '', layout: '',
     distance_km: 0, commute_minutes: 0, commute_note: '',
-    bed_capacity: 0, lease_id: 0,
+    bed_capacity: 0,
+    start_date: '', end_date: '', monthly_rent: 0, deposit: 0,
+    agency_fee: 0, agency_fee_cycle: '', signed: false, landlord: '',
   }
   formError.value = ''
   showModal.value = true
@@ -1417,7 +1445,15 @@ async function save() {
       commute_minutes: Math.max(0, Number(form.value.commute_minutes) || 0),
       commute_note: (form.value.commute_note || '').trim(),
       bed_capacity: Math.max(0, Number(form.value.bed_capacity) || 0),
-      lease_id: Number(form.value.lease_id) || 0,
+      // 房源级租赁信息（2026-12-30：以房源为合同单位）
+      start_date: form.value.start_date || '',
+      end_date: form.value.end_date || '',
+      monthly_rent: Math.max(0, Number(form.value.monthly_rent) || 0),
+      deposit: Math.max(0, Number(form.value.deposit) || 0),
+      agency_fee: Math.max(0, Number(form.value.agency_fee) || 0),
+      agency_fee_cycle: form.value.agency_fee_cycle || '',
+      signed: !!form.value.signed,
+      landlord: (form.value.landlord || '').trim(),
     }
     const res = editing.value
       ? await updateRoom(editing.value.id, payload)
@@ -1569,6 +1605,5 @@ onMounted(async () => {
   // 待审房源角标：村民随时可能通过免登录链接提交，进页面就查一次
   void loadRoomApplyPending()
   void loadReferralSettings()
-  void loadLeaseOptions()
 })
 </script>

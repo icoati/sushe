@@ -883,7 +883,7 @@ func handleLedgerMembers(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// handleLedgerProjects 台账里出现过哪些项目（房源 + 合同的 project 去重）。
+// handleLedgerProjects 台账里出现过哪些项目（房源的 project 去重）。
 // 用于「按项目授权」时给管理者勾选候选项；受限成员调用时只返回自己被授权的
 // 项目（不额外暴露别的项目名）。
 func handleLedgerProjects(db *gorm.DB) gin.HandlerFunc {
@@ -916,14 +916,6 @@ func handleLedgerProjects(db *gorm.DB) gin.HandlerFunc {
 			Pluck("project", &roomProjects)
 		for _, p := range roomProjects {
 			collect(p)
-		}
-		var leaseProjects []string
-		if db.Migrator().HasTable(&Lease{}) {
-			db.Model(&Lease{}).Distinct().Where("org_id = ? AND COALESCE(project, '') <> ''", ledgerID).
-				Pluck("project", &leaseProjects)
-			for _, p := range leaseProjects {
-				collect(p)
-			}
 		}
 		sort.Strings(out)
 		response.Success(c, map[string]interface{}{"projects": out})

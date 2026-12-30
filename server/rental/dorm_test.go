@@ -1,4 +1,4 @@
-// dorm_test.go — 宿舍管理域（Lease / Bed / CostItem）的单元与集成测试。
+// dorm_test.go — 宿舍管理域（床位 Bed / 费用项 CostItem / 房源级租赁信息）的单元与集成测试。
 //
 // 覆盖三件事：
 //  1. 核算口径：人均成本 = (月租金 + 公司承担且计入人均成本的按月费用项) ÷ 在住人数；
@@ -32,17 +32,14 @@ func seedDormRoom(t *testing.T, env *testEnv, roomNo string, bedCapacity int, re
 	return room.ID
 }
 
-// seedDormLease 建一份合同，返回合同 ID。
-func seedDormLease(t *testing.T, env *testEnv, leaseNo string, monthlyRent float64, endDate string) uint {
+// seedDormContract 给房源写入房源级租赁信息（2026-12-30 起合同以房源为单位）。
+func seedDormContract(t *testing.T, env *testEnv, roomID uint, monthlyRent float64, endDate string) {
 	t.Helper()
-	lease := Lease{
-		UserID: env.adminID, LedgerID: env.personalLedger,
-		LeaseNo: leaseNo, MonthlyRent: monthlyRent, EndDate: endDate,
+	if err := env.db.Model(&Room{}).Where("id = ?", roomID).Updates(map[string]interface{}{
+		"monthly_rent": monthlyRent, "end_date": endDate,
+	}).Error; err != nil {
+		t.Fatalf("seed room contract: %v", err)
 	}
-	if err := env.db.Create(&lease).Error; err != nil {
-		t.Fatalf("seed lease: %v", err)
-	}
-	return lease.ID
 }
 
 // seedDormBed 建一个床位，返回床位 ID。
@@ -154,14 +151,13 @@ func TestDormNormalizeBearer(t *testing.T) {
 // 集成：人均成本核算
 // ---------------------------------------------------------------------------
 
-// TestDormPerCapitaCostUsesContractRent：房间绑了合同就按合同月租金算，
-// 没绑则回落房间默认租金。人均成本 = (月租金 + 公司承担且计入人均成本的
+// TestDormPerCapitaCostUsesRoomRent：房源填了月租金就按月租金算，
+// 没填则回落房间默认租金。人均成本 = (月租金 + 公司承担且计入人均成本的
 // 按月费用项) ÷ 在住人数。
-func TestDormPerCapitaCostUsesContractRent(t *testing.T) {
+func TestDormPerCapitaCostUsesRoomRent(t *testing.T) {
 	env := setupEnv(t)
 	roomID := seedDormRoom(t, env, "A-101", 4, 6000)
-	leaseID := seedDormLease(t, env, "HT-001", 12000, "")
-	env.db.Model(&Room{}).Where("id = ?", roomID).Update("lease_id", leaseID)
+	seedDormContract(t, env, roomID, 12000, "")
 
 	// 两名在住租户，各占一张床。
 	bed1 := seedDormBed(t, env, roomID, "1号床")
@@ -187,7 +183,7 @@ func TestDormPerCapitaCostUsesContractRent(t *testing.T) {
 
 	m := dormRoomMetrics(t, env, roomID)
 	if got := num(m["monthly_rent"]); got != 12000 {
-		t.Errorf("月租金应取合同租金 12000，得到 %v", got)
+		t.Errorf("月租金应取房源月租金 12000，得到 %v", got)
 	}
 	if got := num(m["resident_count"]); got != 2 {
 		t.Errorf("在住人数应为 2，得到 %v", got)
@@ -209,8 +205,7 @@ func TestDormPerCapitaCostUsesContractRent(t *testing.T) {
 func TestDormPerCapitaCostExcludesNonCompanyCosts(t *testing.T) {
 	env := setupEnv(t)
 	roomID := seedDormRoom(t, env, "A-201", 4, 6000)
-	seedDormLease(t, env, "HT-002", 6000, "")
-	env.db.Model(&Room{}).Where("id = ?", roomID).Update("lease_id", 1)
+	seedDormContract(t, env, roomID, 6000, "")
 
 	tn := Tenant{
 		UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomID,
@@ -254,33 +249,44 @@ func TestDormPerCapitaCostZeroResidents(t *testing.T) {
 // 集成：校验与绑定
 // ---------------------------------------------------------------------------
 
-// TestDormLeaseNumberUnique：同一台账内合同编号不能重复。
-func TestDormLeaseNumberUnique(t *testing.T) {
+// TestDormRoomContractFields：房源级租赁信息（2026-12-30 起合同以房源为单位）：
+// 创建时可直接带上租期/月租金/押金/中介费/是否签合同/出租方；日期非法或倒挂、
+// 金额为负要被拒绝；列表能读回 days_to_end。
+func TestDormRoomContractFields(t *testing.T) {
 	env := setupEnv(t)
-	w := env.do(http.MethodPost, "/api/rental/leases?ledger_id=1", map[string]interface{}{
-		"lease_no": "HT-2026-001", "monthly_rent": 1000,
+	w := env.do(http.MethodPost, "/api/rental/rooms?ledger_id=1", map[string]interface{}{
+		"room_no": "HT-001", "monthly_rent": 12000, "deposit": 2000, "agency_fee": 600,
+		"agency_fee_cycle": "一次性", "signed": true, "landlord": "某物业",
+		"start_date": "2026-01-01", "end_date": "2026-12-31",
 	})
 	if w.Code != http.StatusOK {
-		t.Fatalf("建合同失败: %d %s", w.Code, w.Body.String())
+		t.Fatalf("建房失败: %d %s", w.Code, w.Body.String())
 	}
-	w = env.do(http.MethodPost, "/api/rental/leases?ledger_id=1", map[string]interface{}{
-		"lease_no": "HT-2026-001", "monthly_rent": 2000,
+	data := field(t, decodeBody(t, w), "data").(map[string]interface{})
+	if num(data["monthly_rent"]) != 12000 || data["signed"] != true || data["start_date"] != "2026-01-01" {
+		t.Fatalf("房源租赁信息未正确落库：%v", data)
+	}
+
+	// 到期日早于起租期 → 400
+	w = env.do(http.MethodPost, "/api/rental/rooms?ledger_id=1", map[string]interface{}{
+		"room_no": "HT-BAD-1", "start_date": "2026-12-31", "end_date": "2026-01-01",
 	})
 	if w.Code == http.StatusOK {
-		t.Fatalf("重复合同编号应被拒绝，实际 200：%s", w.Body.String())
+		t.Fatalf("到期日早于起租期应被拒绝，实际 200：%s", w.Body.String())
 	}
-}
-
-// TestDormLeaseDeleteBlockedByRooms：合同下还挂着房间时不允许删除。
-func TestDormLeaseDeleteBlockedByRooms(t *testing.T) {
-	env := setupEnv(t)
-	roomID := seedDormRoom(t, env, "A-401", 2, 6000)
-	leaseID := seedDormLease(t, env, "HT-003", 6000, "")
-	env.db.Model(&Room{}).Where("id = ?", roomID).Update("lease_id", leaseID)
-
-	w := env.do(http.MethodDelete, "/api/rental/leases/"+itoa(leaseID)+"?ledger_id=1", nil)
+	// 日期格式非法 → 400
+	w = env.do(http.MethodPost, "/api/rental/rooms?ledger_id=1", map[string]interface{}{
+		"room_no": "HT-BAD-2", "start_date": "2026/01/01",
+	})
 	if w.Code == http.StatusOK {
-		t.Fatalf("合同下还有房间时删除应被拒绝，实际 200：%s", w.Body.String())
+		t.Fatalf("非法日期格式应被拒绝，实际 200：%s", w.Body.String())
+	}
+	// 月租金为负 → 400
+	w = env.do(http.MethodPost, "/api/rental/rooms?ledger_id=1", map[string]interface{}{
+		"room_no": "HT-BAD-3", "monthly_rent": -1,
+	})
+	if w.Code == http.StatusOK {
+		t.Fatalf("月租金为负应被拒绝，实际 200：%s", w.Body.String())
 	}
 }
 
@@ -362,30 +368,55 @@ func TestDormBedDeleteReleasesOccupant(t *testing.T) {
 // 集成：到期提醒与汇总
 // ---------------------------------------------------------------------------
 
-// TestDormLeaseExpiringSoonFlag：60 天内到期的合同要打上临期标记。
-func TestDormLeaseExpiringSoonFlag(t *testing.T) {
+// TestDormRoomEndDateExpiring：房源到期日的临期/过期统计（2026-12-30 起合同以房源为单位）。
+func TestDormRoomEndDateExpiring(t *testing.T) {
 	env := setupEnv(t)
 	today := time.Now()
 	soon := today.AddDate(0, 0, 30).Format("2006-01-02")
 	far := today.AddDate(0, 0, 180).Format("2006-01-02")
+	past := today.AddDate(0, 0, -10).Format("2006-01-02")
 
-	seedDormLease(t, env, "HT-SOON", 1000, soon)
-	seedDormLease(t, env, "HT-FAR", 1000, far)
+	roomSoon := seedDormRoom(t, env, "HT-SOON", 2, 1000)
+	seedDormContract(t, env, roomSoon, 1000, soon)
+	roomFar := seedDormRoom(t, env, "HT-FAR", 2, 1000)
+	seedDormContract(t, env, roomFar, 1000, far)
+	roomPast := seedDormRoom(t, env, "HT-PAST", 2, 1000)
+	seedDormContract(t, env, roomPast, 1000, past)
 
-	w := env.do(http.MethodGet, "/api/rental/leases?ledger_id=1&page=1&pageSize=50", nil)
+	// 列表：days_to_end 未来为正、已过期为负
+	w := env.do(http.MethodGet, "/api/rental/rooms?ledger_id=1&page=1&pageSize=50", nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("查合同失败: %d %s", w.Code, w.Body.String())
+		t.Fatalf("查房源失败: %d %s", w.Code, w.Body.String())
 	}
-	flags := map[string]bool{}
+	days := map[string]float64{}
 	for _, it := range env.items(decodeBody(t, w)) {
 		m := it.(map[string]interface{})
-		flags[m["lease_no"].(string)] = m["expiring_soon"].(bool)
+		days[m["room_no"].(string)] = num(m["days_to_end"])
 	}
-	if !flags["HT-SOON"] {
-		t.Errorf("30 天后到期的合同应标记临期")
+	if days["HT-SOON"] != 30 {
+		t.Errorf("30 天后到期的房源 days_to_end 应为 30，得到 %v", days["HT-SOON"])
 	}
-	if flags["HT-FAR"] {
-		t.Errorf("180 天后到期的合同不应标记临期")
+	if days["HT-FAR"] != 180 {
+		t.Errorf("180 天后到期的房源 days_to_end 应为 180，得到 %v", days["HT-FAR"])
+	}
+	if days["HT-PAST"] != -10 {
+		t.Errorf("已过期 10 天的房源 days_to_end 应为 -10，得到 %v", days["HT-PAST"])
+	}
+
+	// 汇总：临期 1（soon）、过期 1（past）；过期房源月租金不计入月租合计
+	w = env.do(http.MethodGet, "/api/rental/dorm/summary?ledger_id=1", nil)
+	d := field(t, decodeBody(t, w), "data").(map[string]interface{})
+	if num(d["contracts"]) != 3 {
+		t.Errorf("合同数应为 3（有租赁信息的房源），得到 %v", d["contracts"])
+	}
+	if num(d["contract_overdue"]) != 1 {
+		t.Errorf("已过期合同数应为 1，得到 %v", d["contract_overdue"])
+	}
+	if num(d["contract_expiring"]) != 1 {
+		t.Errorf("60 天内到期合同数应为 1，得到 %v", d["contract_expiring"])
+	}
+	if num(d["monthly_rent"]) != 2000 {
+		t.Errorf("未过期房源月租金合计应为 2000，得到 %v", d["monthly_rent"])
 	}
 }
 
@@ -393,8 +424,7 @@ func TestDormLeaseExpiringSoonFlag(t *testing.T) {
 func TestDormSummaryCounts(t *testing.T) {
 	env := setupEnv(t)
 	roomID := seedDormRoom(t, env, "A-801", 4, 12000)
-	seedDormLease(t, env, "HT-010", 12000, "")
-	env.db.Model(&Room{}).Where("id = ?", roomID).Update("lease_id", 1)
+	seedDormContract(t, env, roomID, 12000, "")
 
 	for i := 1; i <= 3; i++ {
 		bedID := seedDormBed(t, env, roomID, itoa(uint(i))+"号床")
@@ -446,7 +476,6 @@ func TestDormSummaryCounts(t *testing.T) {
 func TestDormRecordsAreLedgerScoped(t *testing.T) {
 	env := setupEnv(t)
 	roomID := seedDormRoom(t, env, "A-901", 2, 6000)
-	leaseID := seedDormLease(t, env, "HT-020", 6000, "")
 	bedID := seedDormBed(t, env, roomID, "1号床")
 
 	// 建第二个账号（自带个人台账），用它去访问第一个台账的数据。
@@ -464,19 +493,15 @@ func TestDormRecordsAreLedgerScoped(t *testing.T) {
 	}
 
 	// 列表查不到。
-	w = doJSON(env.r, http.MethodGet, "/api/rental/leases?ledger_id="+itoa(otherLedger.ID), otherToken, nil)
+	w = doJSON(env.r, http.MethodGet, "/api/rental/rooms?ledger_id="+itoa(otherLedger.ID)+"&page=1&pageSize=50", otherToken, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("查合同失败: %d %s", w.Code, w.Body.String())
+		t.Fatalf("查房源失败: %d %s", w.Code, w.Body.String())
 	}
 	if items := env.items(decodeBody(t, w)); len(items) != 0 {
-		t.Errorf("别的台账不该看到本台账的合同，实际看到 %d 条", len(items))
+		t.Errorf("别的台账不该看到本台账的房源，实际看到 %d 条", len(items))
 	}
 
 	// 直接访问被拒。
-	w = doJSON(env.r, http.MethodGet, "/api/rental/leases/"+itoa(leaseID)+"?ledger_id="+itoa(otherLedger.ID), otherToken, nil)
-	if w.Code == http.StatusOK {
-		t.Errorf("跨台账访问合同应被拒绝，实际 200：%s", w.Body.String())
-	}
 	w = doJSON(env.r, http.MethodPut, "/api/rental/rooms/"+itoa(roomID)+"?ledger_id="+itoa(otherLedger.ID), otherToken,
 		map[string]interface{}{"room_no": "HACK"})
 	if w.Code == http.StatusOK {
@@ -567,31 +592,15 @@ func TestDormTenantListFiltersByRoomDimension(t *testing.T) {
 // TestDormSummaryGroupsByBranch：宿舍汇总按分公司/区域/项目拆分。
 func TestDormSummaryGroupsByBranch(t *testing.T) {
 	env := setupEnv(t)
-	// 食品分公司：一间房 2 床位，1 人入住，合同月租 6000
+	// 食品分公司：一间房 2 床位，1 人入住，月租 6000
 	roomFood := seedDormRoomDim(t, env, "F-101", "食品分公司", "华北一区", "北京联通大厦", 2)
-	leaseFood := Lease{
-		UserID: env.adminID, LedgerID: env.personalLedger,
-		LeaseNo: "HT-FOOD", Branch: "食品分公司", Region: "华北一区", Project: "北京联通大厦",
-		MonthlyRent: 6000, EndDate: "",
-	}
-	if err := env.db.Create(&leaseFood).Error; err != nil {
-		t.Fatalf("seed lease: %v", err)
-	}
-	env.db.Model(&Room{}).Where("id = ?", roomFood).Update("lease_id", leaseFood.ID)
+	seedDormContract(t, env, roomFood, 6000, "")
 	bed := seedDormBed(t, env, roomFood, "1号床")
 	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomFood, Name: "食品张三", BedID: bed, Active: true})
 
-	// 保安分公司：一间房 4 床位，2 人入住，合同月租 8000
+	// 保安分公司：一间房 4 床位，2 人入住，月租 8000
 	roomSec := seedDormRoomDim(t, env, "S-201", "保安分公司", "华南区", "东海中心项目", 4)
-	leaseSec := Lease{
-		UserID: env.adminID, LedgerID: env.personalLedger,
-		LeaseNo: "HT-SEC", Branch: "保安分公司", Region: "华南区", Project: "东海中心项目",
-		MonthlyRent: 8000, EndDate: "",
-	}
-	if err := env.db.Create(&leaseSec).Error; err != nil {
-		t.Fatalf("seed lease: %v", err)
-	}
-	env.db.Model(&Room{}).Where("id = ?", roomSec).Update("lease_id", leaseSec.ID)
+	seedDormContract(t, env, roomSec, 8000, "")
 	bed1 := seedDormBed(t, env, roomSec, "1号床")
 	bed2 := seedDormBed(t, env, roomSec, "2号床")
 	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomSec, Name: "保安李四", BedID: bed1, Active: true})

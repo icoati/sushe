@@ -12,8 +12,9 @@
 //     未填项目的旧数据对受限成员不可见（宁可少看，也不能把没归属的数据漏出去）。
 //
 // 作用范围（当前启用的宿舍业务）：
-//   - 房源（rooms.project）、租赁合同（leases.project）自带 project 列，直接过滤；
-//   - 员工/床位/费用项等通过 room_id（或 lease_id）挂在房间/合同上，用子查询收窄；
+//   - 房源（rooms.project）自带 project 列，直接过滤（2026-12-30 起合同以房源为
+//     单位，原独立的租赁合同已并入房源，不再单独收窄）；
+//   - 员工/床位/费用项等通过 room_id 挂在房间上，用子查询收窄；
 //   - 宿舍汇总（总览）与按维度拆分的统计口径同步按项目收窄；
 //   - 写入按**对象所属项目**复核：改/删别项目的行按「不存在」处理（404），
 //     新建/改挂到别项目直接 403；受限成员仅授权一个项目时，新建留空自动归到该项目；
@@ -266,15 +267,6 @@ func projectRoomSubquery(db *gorm.DB, c *gin.Context) (string, []any) {
 	return "SELECT id FROM rooms WHERE " + cond, args
 }
 
-// projectLeaseSubquery 返回「本次请求可见项目的合同 id」子查询。
-func projectLeaseSubquery(db *gorm.DB, c *gin.Context) (string, []any) {
-	cond, args := projectScopeCondition(db, c)
-	if cond == "" {
-		return "", nil
-	}
-	return "SELECT id FROM leases WHERE " + cond, args
-}
-
 // applyRoomRefScope 给通过 room_id 挂在房间上的表（tenants / beds 等）加项目过滤。
 // col 是表里的房间外键列名（通常是 room_id）。
 func applyRoomRefScope(q *gorm.DB, c *gin.Context, db *gorm.DB, col string) *gorm.DB {
@@ -294,19 +286,9 @@ func applyTenantRefScope(q *gorm.DB, c *gin.Context, db *gorm.DB, col string) *g
 	return q.Where(col+" IN (SELECT id FROM tenants WHERE room_id IN ("+roomSub+"))", args...)
 }
 
-// applyCostItemScope 费用项的项目过滤：优先按所属房间，只挂合同的按合同。
+// applyCostItemScope 费用项的项目过滤：按所属房间（2026-12-30 起费用项一律挂房源）。
 func applyCostItemScope(q *gorm.DB, c *gin.Context, db *gorm.DB) *gorm.DB {
-	roomSub, roomArgs := projectRoomSubquery(db, c)
-	if roomSub == "" {
-		return q
-	}
-	leaseSub, leaseArgs := projectLeaseSubquery(db, c)
-	args := make([]any, 0, len(roomArgs)+len(leaseArgs))
-	args = append(args, roomArgs...)
-	args = append(args, leaseArgs...)
-	return q.Where(
-		"(room_id IN ("+roomSub+") OR (room_id = 0 AND lease_id IN ("+leaseSub+")))",
-		args...)
+	return applyRoomRefScope(q, c, db, "room_id")
 }
 
 // ---------------------------------------------------------------------------
@@ -321,24 +303,6 @@ func roomProjectOf(db *gorm.DB, roomID uint) string {
 	var p string
 	db.Model(&Room{}).Select("project").Where("id = ?", roomID).Scan(&p)
 	return strings.TrimSpace(p)
-}
-
-// leaseProjectOf 取合同的项目名。
-func leaseProjectOf(db *gorm.DB, leaseID uint) string {
-	if leaseID == 0 {
-		return ""
-	}
-	var p string
-	db.Model(&Lease{}).Select("project").Where("id = ?", leaseID).Scan(&p)
-	return strings.TrimSpace(p)
-}
-
-// leaseBindable 房间要绑定的合同是否落在本次请求的项目范围内（不受限恒 true）。
-func leaseBindable(db *gorm.DB, c *gin.Context, ledgerID, leaseID uint) bool {
-	if leaseID == 0 {
-		return true
-	}
-	return projectAllowed(db, c, ledgerID, leaseProjectOf(db, leaseID))
 }
 
 // tenantProjectOf 取员工所属房间的项目名（员工未绑房间返回空串）。
@@ -357,18 +321,12 @@ func tenantProjectAllowed(db *gorm.DB, c *gin.Context, tenant *Tenant) bool {
 	return projectAllowed(db, c, tenant.LedgerID, tenantProjectOf(db, tenant))
 }
 
-// costItemProject 费用项所属项目：优先房间，其次合同。
+// costItemProject 费用项所属项目：按所属房间的项目。
 func costItemProject(db *gorm.DB, item *CostItem) string {
 	if item == nil {
 		return ""
 	}
-	if item.RoomID > 0 {
-		return roomProjectOf(db, item.RoomID)
-	}
-	if item.LeaseID > 0 {
-		return leaseProjectOf(db, item.LeaseID)
-	}
-	return ""
+	return roomProjectOf(db, item.RoomID)
 }
 
 // bedProject 床位所属项目（按所属房间）。

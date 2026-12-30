@@ -1,20 +1,20 @@
-// dorm.go — 宿舍管理域：租赁合同（Lease）、床位（Bed）、费用项（CostItem）
-// 与台账级宿舍汇总。
+// dorm.go — 宿舍管理域：床位（Bed）、费用项（CostItem）与台账级宿舍汇总。
 //
-// 背景（2026-12-29，公司宿舍台账改造）：
+// 背景（2026-12-29，公司宿舍台账改造；2026-12-30 调整）：
 // 公司原来的宿舍台账是 Excel 清单（一行一人 + 房间字段纵向合并），它管的不是
 // 「向租户收租」，而是这条链路：
 //
 //	公司签整租房源合同 → 安排员工入住床位 → 每月核算住宿成本（人均成本）
 //
-// rental 原生模型是「房东按房/按租户出账单收款」，缺三块东西：
+// 2026-12-30 起：**员工宿舍以房源为合同单位**，不再单独维护「租赁合同」实体
+// ——起租期 / 到期日 / 月租金 / 押金 / 中介费 / 是否签合同 / 出租方都记在房源
+// （rooms，见 rental.go 的房源级租赁信息）上。原 Lease 表的数据由 0.18.2.0
+// 升级回填到 rooms，不再读写。
 //
-//  1. Lease   租赁合同：房间之上的「房源批次/合同」层。一个合同可含多间房
-//     甚至多栋楼（公司 Excel 的「序号」列），含区域/项目/租期/月租金/押金/
-//     中介费/是否签订租赁合同。合同级租期与到期提醒都挂在这里。
-//  2. Bed     床位：房间下的床位实体，支撑「床位数 / 空置床位 / 入住率」，
+// 本文件保留两块宿舍主数据与汇总：
+//  1. Bed      床位：房间下的床位实体，支撑「床位数 / 空置床位 / 入住率」，
 //     取代原表里靠备注手写的「空置N个床位」。
-//  3. CostItem 费用项：把「水电费 / 采暖 / 其他费用 / 中介费」四个自由文本列
+//  2. CostItem 费用项：把「水电费 / 采暖 / 其他费用 / 中介费」四个自由文本列
 //     升级成「类型 + 金额 + 周期 + 承担方 + 是否计入人均成本」的结构化记录，
 //     让「谁承担、摊不摊进入住成本」可统计、可筛选。
 //
@@ -23,10 +23,9 @@
 //	人均成本 = 房间月租金 ÷ 实际居住人数（在住租户 + 在住住户成员）
 //
 // 分子可选择把「计入人均成本」的按月费用项一并摊入（物业费、网费这类）。
-// 月租金优先取房间绑定的合同租金，其次取房间默认租金。
+// 月租金取房源级「月租金」，没填时回落到旧的默认租金。
 //
-// 权限口径：合同与床位归「房源」模块（ModuleRooms），费用项同样挂在房源模块
-// ——它们都是房源主数据的一部分，与房间同生命周期。台账隔离沿用既有机制
+// 权限口径：床位与费用项归「房源」模块（ModuleRooms），台账隔离沿用既有机制
 // （org_id + 可见台账集合），写入必须落在明确的一个台账里。
 package rental
 
@@ -46,48 +45,6 @@ import (
 // ---------------------------------------------------------------------------
 // 模型
 // ---------------------------------------------------------------------------
-
-// Lease 租赁合同：公司（用工方）与出租方签订的**整租房源**合同。
-//
-// 它是「房间」之上的上一层：Excel 台账里一个「序号」往往对应一份合同，
-// 底下挂若干间房（甚至男/女两栋楼），所以合同与房间是一对多。
-type Lease struct {
-	ID       uint `gorm:"primarykey" json:"id"`
-	UserID   uint `gorm:"index" json:"-"`                                          // 录入人戳，仅溯源
-	LedgerID uint `gorm:"column:org_id;index;not null;default:0" json:"ledger_id"` // 归属台账
-
-	// LeaseNo 合同编号/序号（沿用 Excel 台账的「序号」列，唯一性按台账内判定）。
-	LeaseNo string `gorm:"size:64;index" json:"lease_no"`
-	// Branch 分公司（如 食品分公司、保安分公司）；一本账里多分公司时用来分组。
-	Branch string `gorm:"size:64;index" json:"branch"`
-	// Region 区域（大区/片区，如 总部直管、华北一区）。
-	Region string `gorm:"size:64;index" json:"region"`
-	// Project 项目名称（公司驻地项目，如 北京联通大厦、东海中心002项目）。
-	Project string `gorm:"size:128;index" json:"project"`
-	// Address 合同地址（整套房地址，可与房间地址不同）。
-	Address string `gorm:"size:200" json:"address"`
-
-	// StartDate 起租期 / EndDate 到期日，均为 YYYY-MM-DD 文本。
-	// 沿用既有日期字段的存法（文本），方便与租户的 move_in_date 同口径比较。
-	StartDate string `gorm:"size:16" json:"start_date"`
-	EndDate   string `gorm:"size:16;index" json:"end_date"`
-
-	// MonthlyRent 月租金（**整套**月租，不是人均价）。
-	MonthlyRent float64 `json:"monthly_rent"`
-	// Deposit 押金（一次性，可退）。
-	Deposit float64 `json:"deposit"`
-	// AgencyFee 中介费；AgencyFeeCycle 说明其周期（一次性/月/季/年）。
-	AgencyFee      float64 `json:"agency_fee"`
-	AgencyFeeCycle string  `gorm:"size:16" json:"agency_fee_cycle"`
-	// Signed 是否已签订租赁合同（公司 Excel 的「是否签定租赁合同」列）。
-	Signed bool `json:"signed"`
-	// Landlord 出租方（房东/出租方名称或联系方式，合并存一处）。
-	Landlord string `gorm:"size:120" json:"landlord"`
-	Notes    string `json:"notes"`
-
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
 
 // Bed 床位：房间下的床位实体。
 //
@@ -121,8 +78,7 @@ type CostItem struct {
 	UserID   uint `gorm:"index" json:"-"`                                          // 录入人戳
 	LedgerID uint `gorm:"column:org_id;index;not null;default:0" json:"ledger_id"` // 归属台账
 
-	RoomID  uint `gorm:"index" json:"room_id"`   // 归属房间（0 = 只挂合同）
-	LeaseID uint `gorm:"index" json:"lease_id"`  // 归属合同（可选）
+	RoomID uint `gorm:"index" json:"room_id"` // 归属房间
 
 	// CostType 费用类型：水电费/采暖费/物业费/网费/管理费/垃圾清理费/燃气费/
 	// 中介费/押金/其他。未识别的一律归到「其他」。
@@ -260,22 +216,6 @@ func dormValidDate(v string) bool {
 	return err == nil
 }
 
-// checkRoomLeaseBinding 校验房间要绑定的合同存在、且与房间同台账。
-// 返回空串表示校验通过。
-func checkRoomLeaseBinding(db *gorm.DB, ledgerID, leaseID uint) string {
-	if leaseID == 0 {
-		return ""
-	}
-	var lease Lease
-	if err := db.First(&lease, leaseID).Error; err != nil {
-		return "绑定的租赁合同不存在"
-	}
-	if lease.LedgerID != ledgerID {
-		return "绑定的租赁合同不在当前台账"
-	}
-	return ""
-}
-
 // applyTenantDormFields 把宿舍扩展字段落到住户档案上（工号/部门/岗位/
 // 入住退宿日期/占用床位）。原 Excel 台账只有姓名，这些字段是补出来的。
 func applyTenantDormFields(t *Tenant, req *tenantRequest) {
@@ -332,12 +272,6 @@ func setupDormRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	edit := requireLedgerModule(db, ModuleRooms, PermEdit)
 	full := requireLedgerModule(db, ModuleRooms, PermFull)
 
-	// 租赁合同（房源批次层）
-	api.GET("/rental/leases", view, handleLeaseList(db))
-	api.POST("/rental/leases", edit, handleLeaseCreate(db))
-	api.PUT("/rental/leases/:id", edit, handleLeaseUpdate(db))
-	api.DELETE("/rental/leases/:id", full, handleLeaseDelete(db))
-
 	// 床位
 	api.GET("/rental/beds", view, handleBedList(db))
 	api.POST("/rental/rooms/:id/beds", edit, handleBedCreate(db))
@@ -352,303 +286,6 @@ func setupDormRoutes(api *gin.RouterGroup, db *gorm.DB) {
 
 	// 宿舍台账汇总（总览页用）：床位/入住/合同到期/成本
 	api.GET("/rental/dorm/summary", requireModule(db, ModuleAnalytics, PermView), handleDormSummary(db))
-}
-
-// ---------------------------------------------------------------------------
-// 租赁合同
-// ---------------------------------------------------------------------------
-
-// leaseView 合同出参视图：附房间数与到期状态。
-type leaseView struct {
-	Lease
-	RoomCount    int `json:"room_count"`
-	DaysToEnd    int `json:"days_to_end"`  // 距到期天数：未来为正、已过期为负；-1 = 未填到期日
-	Overdue      bool `json:"overdue"`     // 已过期
-	ExpiringSoon bool `json:"expiring_soon"` // 60 天内到期
-}
-
-type leaseRequest struct {
-	LeaseNo        string  `json:"lease_no"`
-	Branch         string  `json:"branch"`
-	Region         string  `json:"region"`
-	Project        string  `json:"project"`
-	Address        string  `json:"address"`
-	StartDate      string  `json:"start_date"`
-	EndDate        string  `json:"end_date"`
-	MonthlyRent    float64 `json:"monthly_rent"`
-	Deposit        float64 `json:"deposit"`
-	AgencyFee      float64 `json:"agency_fee"`
-	AgencyFeeCycle string  `json:"agency_fee_cycle"`
-	Signed         bool    `json:"signed"`
-	Landlord       string  `json:"landlord"`
-	Notes          string  `json:"notes"`
-}
-
-func validateLeaseRequest(req *leaseRequest) string {
-	req.LeaseNo = strings.TrimSpace(req.LeaseNo)
-	req.Branch = strings.TrimSpace(req.Branch)
-	req.Region = strings.TrimSpace(req.Region)
-	req.Project = strings.TrimSpace(req.Project)
-	req.Address = strings.TrimSpace(req.Address)
-	req.StartDate = strings.TrimSpace(req.StartDate)
-	req.EndDate = strings.TrimSpace(req.EndDate)
-	req.Landlord = strings.TrimSpace(req.Landlord)
-	if req.LeaseNo == "" {
-		return "合同编号不能为空"
-	}
-	if len([]rune(req.LeaseNo)) > 64 {
-		return "合同编号不能超过 64 个字"
-	}
-	if len([]rune(req.Address)) > 200 {
-		return "合同地址不能超过 200 字"
-	}
-	if req.MonthlyRent < 0 || req.Deposit < 0 || req.AgencyFee < 0 {
-		return "月租金、押金与中介费不能为负数"
-	}
-	if !dormValidDate(req.StartDate) || !dormValidDate(req.EndDate) {
-		return "起租期与到期日必须是 YYYY-MM-DD 格式"
-	}
-	if req.StartDate != "" && req.EndDate != "" && req.EndDate < req.StartDate {
-		return "到期日不能早于起租期"
-	}
-	return ""
-}
-
-func handleLeaseList(db *gorm.DB) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		page, pageSize := utils.NormalizePage(utils.Atoi(c.Query("page"), 1), utils.Atoi(c.Query("pageSize"), 20))
-		query, empty := scopeLedger(db.Model(&Lease{}), c)
-		if empty {
-			response.SuccessPage(c, []leaseView{}, 0, page, pageSize)
-			return
-		}
-		// 按项目行级权限（2026-12-30）：受限成员只看得到被授权项目的合同。
-		query = applyProjectColumnScope(query, c, db)
-		if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
-			like := "%" + keyword + "%"
-			query = query.Where("(lease_no LIKE ? OR branch LIKE ? OR region LIKE ? OR project LIKE ? OR address LIKE ? OR landlord LIKE ?)",
-				like, like, like, like, like, like)
-		}
-		if branch := strings.TrimSpace(c.Query("branch")); branch != "" {
-			query = query.Where("branch = ?", branch)
-		}
-		if region := strings.TrimSpace(c.Query("region")); region != "" {
-			query = query.Where("region = ?", region)
-		}
-		if project := strings.TrimSpace(c.Query("project")); project != "" {
-			query = query.Where("project = ?", project)
-		}
-		var total int64
-		if err := query.Count(&total).Error; err != nil {
-			response.ErrorInternal(c, "查询合同失败")
-			return
-		}
-		leases := make([]Lease, 0)
-		if err := query.Order("end_date ASC, id ASC").
-			Offset(utils.Offset(page, pageSize)).Limit(pageSize).
-			Find(&leases).Error; err != nil {
-			response.ErrorInternal(c, "查询合同失败")
-			return
-		}
-		views := buildLeaseViews(db, leases)
-		response.SuccessPage(c, views, total, page, pageSize)
-	}
-}
-
-func buildLeaseViews(db *gorm.DB, leases []Lease) []leaseView {
-	views := make([]leaseView, 0, len(leases))
-	roomCounts := map[uint]int64{}
-	if len(leases) > 0 {
-		ids := make([]uint, 0, len(leases))
-		for _, l := range leases {
-			ids = append(ids, l.ID)
-		}
-		type row struct {
-			LeaseID uint
-			N       int64
-		}
-		rows := make([]row, 0)
-		if err := db.Model(&Room{}).Select("lease_id, count(*) AS n").
-			Where("lease_id IN ? AND COALESCE(archived, 0) = ?", ids, false).
-			Group("lease_id").Scan(&rows).Error; err == nil {
-			for _, r := range rows {
-				roomCounts[r.LeaseID] = r.N
-			}
-		}
-	}
-	// 到期状态：到期日早于今天 = 已过期；空到期日不计入过期也不计入临期。
-	today := time.Now().Format("2006-01-02")
-	for _, l := range leases {
-		days := dormDaysUntil(l.EndDate)
-		overdue := strings.TrimSpace(l.EndDate) != "" && l.EndDate < today
-		views = append(views, leaseView{
-			Lease:         l,
-			RoomCount:     int(roomCounts[l.ID]),
-			DaysToEnd:     days,
-			Overdue:       overdue,
-			ExpiringSoon:  !overdue && days >= 0 && days <= 60,
-		})
-	}
-	return views
-}
-
-func handleLeaseCreate(db *gorm.DB) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		var req leaseRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			response.ErrorBadRequest(c, "合同信息不完整")
-			return
-		}
-		if msg := validateLeaseRequest(&req); msg != "" {
-			response.ErrorBadRequest(c, msg)
-			return
-		}
-		writeLedger, ok := writeLedgerID(c)
-		if !ok {
-			response.ErrorBadRequest(c, "请指定要操作的台账（ledger_id）")
-			return
-		}
-		// 按项目行级权限：新建合同必须落在被授权的项目里（仅授权一个且留空时自动归入）。
-		project, ok := normalizeProjectForWrite(db, c, writeLedger, req.Project)
-		if !ok {
-			return
-		}
-		req.Project = project
-		var dup int64
-		db.Model(&Lease{}).Where("lease_no = ? AND org_id = ?", req.LeaseNo, writeLedger).Count(&dup)
-		if dup > 0 {
-			response.ErrorBadRequest(c, "合同编号已存在")
-			return
-		}
-		lease := Lease{
-			UserID: currentUserID(c), LedgerID: writeLedger,
-			LeaseNo: req.LeaseNo, Branch: req.Branch, Region: req.Region, Project: req.Project,
-			Address: req.Address, StartDate: req.StartDate, EndDate: req.EndDate,
-			MonthlyRent: req.MonthlyRent, Deposit: req.Deposit,
-			AgencyFee: req.AgencyFee, AgencyFeeCycle: normalizeDormCycle(req.AgencyFeeCycle),
-			Signed: req.Signed, Landlord: req.Landlord, Notes: req.Notes,
-		}
-		if err := db.Create(&lease).Error; err != nil {
-			if isDuplicateKey(err) {
-				response.ErrorBadRequest(c, "合同编号已存在")
-				return
-			}
-			response.ErrorInternal(c, "创建合同失败")
-			return
-		}
-		response.Success(c, lease)
-	}
-}
-
-func handleLeaseUpdate(db *gorm.DB) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		lease, ok := findDormLease(db, c)
-		if !ok {
-			return
-		}
-		if !requireLedgerWrite(db, c, lease.LedgerID, ModuleRooms, PermEdit) {
-			return
-		}
-		if writeLedger, ok := writeLedgerID(c); !ok {
-			response.ErrorBadRequest(c, "请指定要操作的台账（ledger_id）")
-			return
-		} else if lease.LedgerID != writeLedger {
-			response.ErrorNotFound(c, "合同不存在")
-			return
-		}
-		var req leaseRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			response.ErrorBadRequest(c, "合同信息不完整")
-			return
-		}
-		if msg := validateLeaseRequest(&req); msg != "" {
-			response.ErrorBadRequest(c, msg)
-			return
-		}
-		// 按项目行级权限：改完的合同项目必须仍在被授权范围内。
-		project, ok := normalizeProjectForWrite(db, c, lease.LedgerID, req.Project)
-		if !ok {
-			return
-		}
-		req.Project = project
-		var dup int64
-		db.Model(&Lease{}).Where("lease_no = ? AND org_id = ? AND id <> ?", req.LeaseNo, lease.LedgerID, lease.ID).Count(&dup)
-		if dup > 0 {
-			response.ErrorBadRequest(c, "合同编号已存在")
-			return
-		}
-		lease.LeaseNo = req.LeaseNo
-		lease.Branch = req.Branch
-		lease.Region = req.Region
-		lease.Project = req.Project
-		lease.Address = req.Address
-		lease.StartDate = req.StartDate
-		lease.EndDate = req.EndDate
-		lease.MonthlyRent = req.MonthlyRent
-		lease.Deposit = req.Deposit
-		lease.AgencyFee = req.AgencyFee
-		lease.AgencyFeeCycle = normalizeDormCycle(req.AgencyFeeCycle)
-		lease.Signed = req.Signed
-		lease.Landlord = req.Landlord
-		lease.Notes = req.Notes
-		if err := db.Save(lease).Error; err != nil {
-			response.ErrorInternal(c, "保存合同失败")
-			return
-		}
-		response.Success(c, lease)
-	}
-}
-
-// handleLeaseDelete 删除合同。底下还挂着房间时拒绝——先解绑，避免房间变成
-// 没有合同的孤儿（公司 Excel 里「序号」是房间的归属依据，丢了就没法按批次核算）。
-func handleLeaseDelete(db *gorm.DB) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		lease, ok := findDormLease(db, c)
-		if !ok {
-			return
-		}
-		if !requireLedgerWrite(db, c, lease.LedgerID, ModuleRooms, PermFull) {
-			return
-		}
-		var bound int64
-		db.Model(&Room{}).Where("lease_id = ?", lease.ID).Count(&bound)
-		if bound > 0 {
-			response.ErrorBadRequest(c, "该合同下还有房间，请先在房源管理里改绑或删除房间")
-			return
-		}
-		if err := db.Where("org_id = ? AND lease_id = ?", lease.LedgerID, lease.ID).Delete(&CostItem{}).Error; err != nil {
-			response.ErrorInternal(c, "删除合同失败")
-			return
-		}
-		if err := db.Delete(lease).Error; err != nil {
-			response.ErrorInternal(c, "删除合同失败")
-			return
-		}
-		response.Success(c, gin.H{"deleted": true})
-	}
-}
-
-func findDormLease(db *gorm.DB, c *gin.Context) (*Lease, bool) {
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id <= 0 {
-		response.ErrorBadRequest(c, "无效的合同 ID")
-		return nil, false
-	}
-	var lease Lease
-	if err := db.First(&lease, id).Error; err != nil {
-		response.ErrorNotFound(c, "合同不存在")
-		return nil, false
-	}
-	if !inLedgerScope(c, lease.LedgerID) {
-		response.ErrorNotFound(c, "合同不存在")
-		return nil, false
-	}
-	// 按项目行级权限：范围外的合同按「不存在」处理。
-	if !projectAllowed(db, c, lease.LedgerID, lease.Project) {
-		response.ErrorNotFound(c, "合同不存在")
-		return nil, false
-	}
-	return &lease, true
 }
 
 // ---------------------------------------------------------------------------
@@ -893,7 +530,6 @@ func findDormBed(db *gorm.DB, c *gin.Context) (*Bed, bool) {
 
 type costItemRequest struct {
 	RoomID             uint    `json:"room_id"`
-	LeaseID            uint    `json:"lease_id"`
 	CostType           string  `json:"cost_type"`
 	Amount             float64 `json:"amount"`
 	Cycle              string  `json:"cycle"`
@@ -924,13 +560,10 @@ func handleCostItemList(db *gorm.DB) gin.HandlerFunc {
 			response.Success(c, []CostItem{})
 			return
 		}
-		// 按项目行级权限：费用项随所属房间（只挂合同的随合同）的项目。
+		// 按项目行级权限：费用项随所属房间的项目。
 		query = applyCostItemScope(query, c, db)
 		if roomID := utils.Atoi(c.Query("room_id"), 0); roomID > 0 {
 			query = query.Where("room_id = ?", roomID)
-		}
-		if leaseID := utils.Atoi(c.Query("lease_id"), 0); leaseID > 0 {
-			query = query.Where("lease_id = ?", leaseID)
 		}
 		if costType := strings.TrimSpace(c.Query("cost_type")); costType != "" {
 			query = query.Where("cost_type = ?", costType)
@@ -963,13 +596,13 @@ func handleCostItemCreate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "请指定要操作的台账（ledger_id）")
 			return
 		}
-		// 按项目行级权限：费用项挂靠的房间 / 合同必须在被授权项目内。
+		// 按项目行级权限：费用项挂靠的房间必须在被授权项目内。
 		if !checkCostItemScope(db, c, writeLedger, &req) {
 			return
 		}
 		item := CostItem{
 			UserID: currentUserID(c), LedgerID: writeLedger,
-			RoomID: req.RoomID, LeaseID: req.LeaseID,
+			RoomID: req.RoomID,
 			CostType: req.CostType, Amount: req.Amount, Cycle: req.Cycle,
 			Bearer: req.Bearer, IncludeInPerCapita: req.IncludeInPerCapita,
 			Unit: req.Unit, Notes: req.Notes,
@@ -1000,12 +633,11 @@ func handleCostItemUpdate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, msg)
 			return
 		}
-		// 按项目行级权限：改挂到别的项目（换房间/换合同）同样要拦。
+		// 按项目行级权限：改挂到别的项目的房间同样要拦。
 		if !checkCostItemScope(db, c, item.LedgerID, &req) {
 			return
 		}
 		item.RoomID = req.RoomID
-		item.LeaseID = req.LeaseID
 		item.CostType = req.CostType
 		item.Amount = req.Amount
 		item.Cycle = req.Cycle
@@ -1053,7 +685,7 @@ func findDormCostItem(db *gorm.DB, c *gin.Context) (*CostItem, bool) {
 		response.ErrorNotFound(c, "费用项不存在")
 		return nil, false
 	}
-	// 按项目行级权限：费用项随所属房间 / 合同的项目，范围外按「不存在」处理。
+	// 按项目行级权限：费用项随所属房间的项目，范围外按「不存在」处理。
 	if !projectAllowed(db, c, item.LedgerID, costItemProject(db, &item)) {
 		response.ErrorNotFound(c, "费用项不存在")
 		return nil, false
@@ -1061,36 +693,21 @@ func findDormCostItem(db *gorm.DB, c *gin.Context) (*CostItem, bool) {
 	return &item, true
 }
 
-// checkCostItemScope 按项目行级权限校验费用项挂靠的房间 / 合同（创建与改挂共用）。
-// 受限成员不能创建两边都不挂（未归属项目）的费用项。
+// checkCostItemScope 校验费用项挂靠的房间：必须存在、同台账、且在项目权限范围内。
+// 费用项一律挂在房源上（2026-12-30 起不再挂合同）。
 func checkCostItemScope(db *gorm.DB, c *gin.Context, ledgerID uint, req *costItemRequest) bool {
-	if req.RoomID > 0 {
-		var room Room
-		if err := db.First(&room, req.RoomID).Error; err != nil || room.LedgerID != ledgerID {
-			response.ErrorNotFound(c, "房源不存在")
-			return false
-		}
-		if !projectAllowed(db, c, room.LedgerID, room.Project) {
-			response.ErrorNotFound(c, "房源不存在")
-			return false
-		}
+	if req.RoomID == 0 {
+		response.ErrorBadRequest(c, "请选择费用项归属的房源")
+		return false
 	}
-	if req.LeaseID > 0 {
-		var lease Lease
-		if err := db.First(&lease, req.LeaseID).Error; err != nil || lease.LedgerID != ledgerID {
-			response.ErrorNotFound(c, "合同不存在")
-			return false
-		}
-		if !projectAllowed(db, c, lease.LedgerID, lease.Project) {
-			response.ErrorNotFound(c, "合同不存在")
-			return false
-		}
+	var room Room
+	if err := db.First(&room, req.RoomID).Error; err != nil || room.LedgerID != ledgerID {
+		response.ErrorNotFound(c, "房源不存在")
+		return false
 	}
-	if req.RoomID == 0 && req.LeaseID == 0 {
-		if _, restricted := requestProjectScopes(db, c)[ledgerID]; restricted {
-			response.ErrorBadRequest(c, "请选择费用项归属的房间或合同")
-			return false
-		}
+	if !projectAllowed(db, c, room.LedgerID, room.Project) {
+		response.ErrorNotFound(c, "房源不存在")
+		return false
 	}
 	return true
 }
@@ -1099,25 +716,29 @@ func checkCostItemScope(db *gorm.DB, c *gin.Context, ledgerID uint, req *costIte
 // 房间列表的宿舍指标（批量填充，不逐房查库）
 // ---------------------------------------------------------------------------
 
+// roomEffectiveRent 房间的月租金口径：房源级「月租金」优先，没填时回落到旧的默认租金。
+func roomEffectiveRent(r *Room) float64 {
+	if r.MonthlyRent > 0 {
+		return r.MonthlyRent
+	}
+	return r.DefaultRent
+}
+
 // fillDormRoomMetrics 给房源列表补上宿舍管理需要的派生字段：
-// 在住人数、已占用/空置床位、月租金、人均成本、绑定的合同与到期天数。
+// 在住人数、已占用/空置床位、月租金、人均成本与到期天数。
 //
 // 口径（与公司 Excel 台账一致）：
 //
 //	在住人数 = 在租租户 + 在住住户成员
-//	月租金   = 合同月租金（房间绑了合同）否则房间默认租金
+//	月租金   = 房源级「月租金」（没填时回落默认租金）
 //	人均成本 = (月租金 + 公司承担且计入人均成本的按月费用项) ÷ 在住人数
 func fillDormRoomMetrics(db *gorm.DB, c *gin.Context, items []roomView) {
 	if len(items) == 0 {
 		return
 	}
 	roomIDs := make([]uint, 0, len(items))
-	leaseIDs := make([]uint, 0, len(items))
 	for i := range items {
 		roomIDs = append(roomIDs, items[i].ID)
-		if items[i].LeaseID > 0 {
-			leaseIDs = append(leaseIDs, items[i].LeaseID)
-		}
 	}
 
 	// 在住租户数 / 在住成员数 / 已占用床位数：三个聚合一次取回。
@@ -1152,16 +773,6 @@ func fillDormRoomMetrics(db *gorm.DB, c *gin.Context, items []roomView) {
 		occupiedBeds[r.RoomID] = r.N
 	}
 
-	// 合同：按 id 取月租金与到期日。
-	leaseByID := map[uint]Lease{}
-	if len(leaseIDs) > 0 {
-		leases := make([]Lease, 0)
-		db.Where("id IN ?", leaseIDs).Find(&leases)
-		for _, l := range leases {
-			leaseByID[l.ID] = l
-		}
-	}
-
 	// 计入人均成本的公司承担费用项（按月折算后汇总到房间）。
 	type costAgg struct {
 		RoomID uint
@@ -1186,14 +797,9 @@ func fillDormRoomMetrics(db *gorm.DB, c *gin.Context, items []roomView) {
 			capacity = item.OccupiedBeds
 		}
 		item.VacantBeds = capacity - item.OccupiedBeds
-		rent := item.DefaultRent
-		if lease, ok := leaseByID[item.LeaseID]; ok {
-			rent = lease.MonthlyRent
-			item.LeaseNo = lease.LeaseNo
-			item.LeaseEndDate = lease.EndDate
-			item.DaysToLeaseEnd = dormDaysUntil(lease.EndDate)
-		}
+		rent := roomEffectiveRent(&item.Room)
 		item.MonthlyRent = rent
+		item.DaysToEnd = dormDaysUntil(item.EndDate)
 		if residents > 0 {
 			item.PerCapitaCost = round2((rent + monthlyExtra[item.ID]) / float64(residents))
 		}
@@ -1214,9 +820,11 @@ type dormSummary struct {
 	Residents    int64   `json:"residents"`
 	TenantsActive int64  `json:"tenants_active"`
 	MembersActive int64  `json:"members_active"`
-	Leases       int64   `json:"leases"`
-	LeaseOverdue int64   `json:"lease_overdue"`
-	LeaseExpiring int64  `json:"lease_expiring"`
+	// Contracts 有租赁信息（起租期/到期日/月租金任一非空）的房源数：
+	// 2026-12-30 起一间房 = 一份合同，不再单独维护合同实体。
+	Contracts        int64   `json:"contracts"`
+	ContractOverdue  int64   `json:"contract_overdue"`
+	ContractExpiring int64   `json:"contract_expiring"`
 	MonthlyRent  float64 `json:"monthly_rent"`
 	CompanyCost  float64 `json:"company_cost_monthly"`
 	PerCapita    float64 `json:"per_capita"`
@@ -1258,10 +866,10 @@ func dormGroupKey(dim, branch, region, project string) string {
 
 // buildDormGroups 按维度把台账里的宿舍数据拆成若干组。
 //
-// 口径：
-//   - 房间/床位/在住人数按**房间**的 branch/region/project 归组；
-//   - 合同月租金按**合同**的 branch/region/project 归组（合同没填时退到它名下房间的分组）；
-//   - 费用项按所属房间归组（只挂合同的按合同分组）；
+// 口径（2026-12-30 起合同以房源为单位，全部按**房间**归组）：
+//   - 房间/床位/在住人数按房间的 branch/region/project 归组；
+//   - 月租金按房间自身的租赁信息归组（到期日已过的不计入当月）；
+//   - 费用项按所属房间归组；
 //   - 人均成本 = 组内（月租金 + 公司承担且计入人均成本的按月费用项）÷ 组内在住人数。
 func buildDormGroups(db *gorm.DB, c *gin.Context, ledgerIDs []uint, dim string) []dormGroupSummary {
 	if len(ledgerIDs) == 0 {
@@ -1280,22 +888,22 @@ func buildDormGroups(db *gorm.DB, c *gin.Context, ledgerIDs []uint, dim string) 
 	// 房间（未归档）
 	// 按项目行级权限（2026-12-30）：受限成员的分组只统计被授权项目的数据。
 	var rooms []Room
-	rq := db.Model(&Room{}).Select("id, branch, region, project, bed_capacity, lease_id").
+	rq := db.Model(&Room{}).Select("id, branch, region, project, bed_capacity, monthly_rent, default_rent, end_date").
 		Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false)
 	applyProjectColumnScope(rq, c, db).Find(&rooms)
 	roomKey := make(map[uint]string, len(rooms))
 	roomCapacity := make(map[uint]int64, len(rooms))
-	leaseKeyFromRoom := map[uint]string{}
-	for _, r := range rooms {
+	today := time.Now().Format("2006-01-02")
+	for i := range rooms {
+		r := &rooms[i]
 		key := dormGroupKey(dim, r.Branch, r.Region, r.Project)
 		roomKey[r.ID] = key
 		roomCapacity[r.ID] = int64(r.BedCapacity)
-		if r.LeaseID > 0 {
-			if _, ok := leaseKeyFromRoom[r.LeaseID]; !ok {
-				leaseKeyFromRoom[r.LeaseID] = key
-			}
-		}
 		ensure(key).Rooms++
+		// 月租金按房间自身的租赁信息归组（到期日已过的不计入当月）
+		if r.EndDate == "" || r.EndDate >= today {
+			ensure(key).MonthlyRent += roomEffectiveRent(r)
+		}
 	}
 
 	// 床位：实际建了几个床位，与容量取大
@@ -1355,48 +963,25 @@ func buildDormGroups(db *gorm.DB, c *gin.Context, ledgerIDs []uint, dim string) 
 		ensure(key).Residents++
 	}
 
-	// 合同：月租金（未过期）与费用项
-	var leases []Lease
-	applyProjectColumnScope(db.Model(&Lease{}).Where("org_id IN ?", ledgerIDs), c, db).Find(&leases)
-	today := time.Now().Format("2006-01-02")
-	for _, l := range leases {
-		key := dormGroupKey(dim, l.Branch, l.Region, l.Project)
-		if key == "未填写" {
-			if k, ok := leaseKeyFromRoom[l.ID]; ok {
-				key = k
-			}
-		}
-		g := ensure(key)
-		if l.EndDate != "" && l.EndDate < today {
-			continue
-		}
-		g.MonthlyRent += l.MonthlyRent
-	}
+	// 费用项：按所属房间归组
 	type costRow struct {
-		RoomID  uint
-		LeaseID uint
-		Amount  float64
-		Cycle   string
-		Bearer  string
+		RoomID uint
+		Amount float64
+		Cycle  string
+		Bearer string
 	}
 	var costs []costRow
-	applyCostItemScope(db.Model(&CostItem{}).Select("room_id, lease_id, amount, cycle, bearer").
+	applyCostItemScope(db.Model(&CostItem{}).Select("room_id, amount, cycle, bearer").
 		Where("org_id IN ? AND include_in_per_capita = ?", ledgerIDs, true), c, db).Scan(&costs)
-	for _, c := range costs {
-		if c.Bearer != dormBearerCompany {
+	for _, ci := range costs {
+		if ci.Bearer != dormBearerCompany {
 			continue
 		}
-		var key string
-		if c.RoomID > 0 {
-			key = roomKey[c.RoomID]
-		}
-		if key == "" && c.LeaseID > 0 {
-			key = leaseKeyFromRoom[c.LeaseID]
-		}
+		key := roomKey[ci.RoomID]
 		if key == "" {
 			key = "未填写"
 		}
-		ensure(key).CompanyCost += c.Amount * dormCycleMonthlyFactor(c.Cycle)
+		ensure(key).CompanyCost += ci.Amount * dormCycleMonthlyFactor(ci.Cycle)
 	}
 
 	out := make([]dormGroupSummary, 0, len(groups))
@@ -1427,7 +1012,33 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		// 按项目行级权限（2026-12-30）：受限成员的汇总口径与列表一致，只统计授权项目。
-		applyProjectColumnScope(db.Model(&Room{}).Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false), c, db).Count(&summary.Rooms)
+		// 2026-12-30 起合同以房源为单位：合同数/到期/月租金全部按房间自身的租赁信息统计。
+		rooms := make([]Room, 0)
+		applyProjectColumnScope(db.Model(&Room{}).
+			Select("id, bed_capacity, start_date, end_date, monthly_rent, default_rent").
+			Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false), c, db).Find(&rooms)
+		summary.Rooms = int64(len(rooms))
+		capacityByRoom := make(map[uint]int64, len(rooms))
+		today := time.Now().Format("2006-01-02")
+		for i := range rooms {
+			r := &rooms[i]
+			capacityByRoom[r.ID] = int64(r.BedCapacity)
+			// 合同口径：填了起租期 / 到期日 / 月租金任一，即视为该房源有租赁信息
+			if strings.TrimSpace(r.StartDate) == "" && strings.TrimSpace(r.EndDate) == "" && r.MonthlyRent <= 0 {
+				continue
+			}
+			summary.Contracts++
+			days := dormDaysUntil(r.EndDate)
+			if r.EndDate != "" && r.EndDate < today {
+				summary.ContractOverdue++
+				continue
+			}
+			if days >= 0 && days <= 60 {
+				summary.ContractExpiring++
+			}
+			summary.MonthlyRent += roomEffectiveRent(r)
+		}
+
 		applyRoomRefScope(db.Model(&Tenant{}).Where("org_id IN ? AND active = ?", ledgerIDs, true), c, db, "room_id").Count(&summary.TenantsActive)
 		applyTenantRefScope(db.Model(&TenantMember{}).Where("org_id IN ? AND active = ?", ledgerIDs, true), c, db, "tenant_id").Count(&summary.MembersActive)
 		summary.Residents = summary.TenantsActive + summary.MembersActive
@@ -1444,17 +1055,6 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 		bedsByRoom := map[uint]int64{}
 		for _, r := range bedRows {
 			bedsByRoom[r.RoomID] = r.Beds
-		}
-		type capRow struct {
-			RoomID   uint
-			Capacity int64
-		}
-		capRows := make([]capRow, 0)
-		applyProjectColumnScope(db.Model(&Room{}).Select("id AS room_id, COALESCE(bed_capacity, 0) AS capacity").
-			Where("org_id IN ? AND COALESCE(archived, 0) = ?", ledgerIDs, false), c, db).Scan(&capRows)
-		capacityByRoom := map[uint]int64{}
-		for _, r := range capRows {
-			capacityByRoom[r.RoomID] = r.Capacity
 		}
 		roomIDs := map[uint]bool{}
 		for id := range capacityByRoom {
@@ -1482,31 +1082,7 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 			summary.OccupancyRate = float64(summary.OccupiedBeds) * 100 / float64(summary.Beds)
 		}
 
-		// 合同：总数、已过期、60 天内到期。
-		var leases []Lease
-		applyProjectColumnScope(db.Model(&Lease{}).Where("org_id IN ?", ledgerIDs), c, db).Find(&leases)
-		summary.Leases = int64(len(leases))
-		today := time.Now().Format("2006-01-02")
-		for _, l := range leases {
-			days := dormDaysUntil(l.EndDate)
-			if l.EndDate != "" && l.EndDate < today {
-				summary.LeaseOverdue++
-				continue
-			}
-			if days >= 0 && days <= 60 {
-				summary.LeaseExpiring++
-			}
-		}
-
-		// 月租金总额：在租合同的月租金合计（到期日为空或未过期）。
-		for _, l := range leases {
-			if l.EndDate != "" && l.EndDate < today {
-				continue
-			}
-			summary.MonthlyRent += l.MonthlyRent
-		}
-
-		// 公司承担月成本：在租合同月租金 + 公司承担且计入人均成本的按月费用项。
+		// 公司承担月成本：未过期房源月租金 + 公司承担且计入人均成本的按月费用项。
 		type costRow struct {
 			Amount float64
 			Cycle  string

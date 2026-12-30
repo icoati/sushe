@@ -34,8 +34,6 @@ type projectScopeFixture struct {
 	memberToken string
 	roomA       uint
 	roomB       uint
-	leaseA      uint
-	leaseB      uint
 	tenantA     uint
 	tenantB     uint
 }
@@ -53,18 +51,12 @@ func seedProjectScopeFixture(t *testing.T) *projectScopeFixture {
 	})
 	setMemberProjects(t, env, ledgerID, memberID, []string{"项目A"})
 
-	roomA := Room{UserID: env.adminID, LedgerID: ledgerID, Community: "测试小区", RoomNo: "A-101", Project: "项目A", BedCapacity: 2, DefaultRent: 1000}
-	roomB := Room{UserID: env.adminID, LedgerID: ledgerID, Community: "测试小区", RoomNo: "B-201", Project: "项目B", BedCapacity: 2, DefaultRent: 2000}
+	// 2026-12-30 起合同以房源为单位：月租金直接记在房源上。
+	roomA := Room{UserID: env.adminID, LedgerID: ledgerID, Community: "测试小区", RoomNo: "A-101", Project: "项目A", BedCapacity: 2, DefaultRent: 1000, MonthlyRent: 3000}
+	roomB := Room{UserID: env.adminID, LedgerID: ledgerID, Community: "测试小区", RoomNo: "B-201", Project: "项目B", BedCapacity: 2, DefaultRent: 2000, MonthlyRent: 4000}
 	for _, r := range []*Room{&roomA, &roomB} {
 		if err := env.db.Create(r).Error; err != nil {
 			t.Fatalf("seed room %s: %v", r.RoomNo, err)
-		}
-	}
-	leaseA := Lease{UserID: env.adminID, LedgerID: ledgerID, LeaseNo: "HT-A", Project: "项目A", MonthlyRent: 3000}
-	leaseB := Lease{UserID: env.adminID, LedgerID: ledgerID, LeaseNo: "HT-B", Project: "项目B", MonthlyRent: 4000}
-	for _, l := range []*Lease{&leaseA, &leaseB} {
-		if err := env.db.Create(l).Error; err != nil {
-			t.Fatalf("seed lease %s: %v", l.LeaseNo, err)
 		}
 	}
 	tenantA := Tenant{UserID: env.adminID, LedgerID: ledgerID, RoomID: roomA.ID, Name: "项目甲员工", Active: true}
@@ -77,12 +69,11 @@ func seedProjectScopeFixture(t *testing.T) *projectScopeFixture {
 	return &projectScopeFixture{
 		env: env, ledgerID: ledgerID, memberID: memberID, memberToken: memberToken,
 		roomA: roomA.ID, roomB: roomB.ID,
-		leaseA: leaseA.ID, leaseB: leaseB.ID,
 		tenantA: tenantA.ID, tenantB: tenantB.ID,
 	}
 }
 
-// TestProjectScopeFiltersLists：受限成员在房源 / 员工 / 合同列表里只看得到授权项目；
+// TestProjectScopeFiltersLists：受限成员在房源 / 员工列表里只看得到授权项目；
 // 管理者（不受限）照常看到全部。
 func TestProjectScopeFiltersLists(t *testing.T) {
 	f := seedProjectScopeFixture(t)
@@ -115,19 +106,17 @@ func TestProjectScopeFiltersLists(t *testing.T) {
 	if got := len(env.items(decodeBody(t, w))); got != 2 {
 		t.Fatalf("管理者应见 2 名员工，实际 %d 名", got)
 	}
-
-	// 合同
-	w = doJSON(env.r, http.MethodGet, "/api/rental/leases"+q, f.memberToken, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("member leases: %d %s", w.Code, w.Body.String())
+	// 管理者不受项目限制：两间房都看得到，且各自带房源级月租金。
+	w = doJSON(env.r, http.MethodGet, "/api/rental/rooms"+q, env.token, nil)
+	allRooms := env.items(decodeBody(t, w))
+	if len(allRooms) != 2 {
+		t.Fatalf("管理者应见 2 间房，实际 %d 间", len(allRooms))
 	}
-	leases := env.items(decodeBody(t, w))
-	if len(leases) != 1 || leases[0].(map[string]interface{})["lease_no"] != "HT-A" {
-		t.Fatalf("受限成员应只见项目A 的 1 份合同，实际 %v", leases)
-	}
-	w = doJSON(env.r, http.MethodGet, "/api/rental/leases"+q, env.token, nil)
-	if got := len(env.items(decodeBody(t, w))); got != 2 {
-		t.Fatalf("管理者应见 2 份合同，实际 %d 份", got)
+	for _, it := range allRooms {
+		m := it.(map[string]interface{})
+		if m["project"] == "项目A" && num(m["monthly_rent"]) != 3000 {
+			t.Fatalf("项目A 房源月租金应为 3000，实际 %v", m["monthly_rent"])
+		}
 	}
 }
 
@@ -168,23 +157,16 @@ func TestProjectScopeWriteGuards(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("往别项目房间登记员工应 404，实际 %d %s", w.Code, w.Body.String())
 	}
-	// 新建合同填别的项目 → 403
-	w = doJSON(env.r, http.MethodPost, "/api/rental/leases"+q, f.memberToken,
-		map[string]interface{}{"lease_no": "HT-X", "project": "项目B"})
+	// 改自己项目房源的租赁信息（月租金/到期日）应成功；改到别的项目 → 403
+	w = doJSON(env.r, http.MethodPut, "/api/rental/rooms/"+itoa(f.roomA)+q, f.memberToken,
+		map[string]interface{}{"room_no": "A-101", "community": "测试小区", "project": "项目A", "monthly_rent": 3200})
+	if w.Code != http.StatusOK {
+		t.Fatalf("改本项目房源租赁信息应成功，实际 %d %s", w.Code, w.Body.String())
+	}
+	w = doJSON(env.r, http.MethodPut, "/api/rental/rooms/"+itoa(f.roomA)+q, f.memberToken,
+		map[string]interface{}{"room_no": "A-101", "community": "测试小区", "project": "项目B", "monthly_rent": 3200})
 	if w.Code != http.StatusForbidden {
-		t.Fatalf("新建别项目合同应 403，实际 %d %s", w.Code, w.Body.String())
-	}
-	// 改别项目的合同 → 404
-	w = doJSON(env.r, http.MethodPut, "/api/rental/leases/"+itoa(f.leaseB)+q, f.memberToken,
-		map[string]interface{}{"lease_no": "HT-B", "project": "项目B"})
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("改别项目合同应 404，实际 %d %s", w.Code, w.Body.String())
-	}
-	// 新建房间绑定别项目的合同 → 400（合同租金等字段会跟着串出权限范围）
-	w = doJSON(env.r, http.MethodPost, "/api/rental/rooms"+q, f.memberToken,
-		map[string]interface{}{"room_no": "C-303", "community": "测试小区", "project": "项目A", "lease_id": f.leaseB})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("绑定别项目合同应 400，实际 %d %s", w.Code, w.Body.String())
+		t.Fatalf("把房源改挂到别项目应 403，实际 %d %s", w.Code, w.Body.String())
 	}
 	// 批量导入对受限成员一律拒绝（403），不逐行放过
 	w = doJSON(env.r, http.MethodPost, "/api/rental/rooms/import/preview"+q, f.memberToken,
@@ -205,11 +187,11 @@ func TestProjectScopeSummaryCounts(t *testing.T) {
 		t.Fatalf("member summary: %d %s", w.Code, w.Body.String())
 	}
 	data := field(t, decodeBody(t, w), "data").(map[string]interface{})
-	if num(data["rooms"]) != 1 || num(data["tenants_active"]) != 1 || num(data["leases"]) != 1 {
+	if num(data["rooms"]) != 1 || num(data["tenants_active"]) != 1 || num(data["contracts"]) != 1 {
 		t.Fatalf("受限成员汇总应只含项目A（房间 1 / 在住 1 / 合同 1），实际 %v", data)
 	}
 	if num(data["monthly_rent"]) != 3000 {
-		t.Fatalf("受限成员月租合计应为项目A 合同的 3000，实际 %v", data["monthly_rent"])
+		t.Fatalf("受限成员月租合计应为项目A 房源的 3000，实际 %v", data["monthly_rent"])
 	}
 
 	w = doJSON(env.r, http.MethodGet, "/api/rental/dorm/summary"+q+"&group_by=project", f.memberToken, nil)
@@ -222,7 +204,7 @@ func TestProjectScopeSummaryCounts(t *testing.T) {
 	// 管理者不受限：两间房、两名在住、两份合同。
 	w = doJSON(env.r, http.MethodGet, "/api/rental/dorm/summary"+q, env.token, nil)
 	data = field(t, decodeBody(t, w), "data").(map[string]interface{})
-	if num(data["rooms"]) != 2 || num(data["tenants_active"]) != 2 || num(data["leases"]) != 2 {
+	if num(data["rooms"]) != 2 || num(data["tenants_active"]) != 2 || num(data["contracts"]) != 2 {
 		t.Fatalf("管理者汇总应为 2 间房 / 2 在住 / 2 合同，实际 %v", data)
 	}
 }

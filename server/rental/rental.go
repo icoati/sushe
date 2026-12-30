@@ -176,7 +176,6 @@ type Room struct {
 	//   DistanceKM 距项目距离（km，原表「距项目距离」列，文本 → 数值）
 	//   CommuteMinutes / CommuteNote 通勤时间与方式说明
 	//   BedCapacity 床位容量（原表「合计床位」列）
-	//   LeaseID 绑定的租赁合同（见 dorm.go 的 Lease，一份合同可含多间房）
 	//   Branch 分公司（公司宿舍场景：一本账里可能有多家分公司，如 食品/保安）
 	Branch            string  `gorm:"size:64;index" json:"branch"`
 	Region            string  `gorm:"size:64;index" json:"region"`
@@ -188,7 +187,25 @@ type Room struct {
 	CommuteMinutes    int     `gorm:"default:0" json:"commute_minutes"`
 	CommuteNote       string  `gorm:"size:128" json:"commute_note"`
 	BedCapacity       int     `gorm:"default:0" json:"bed_capacity"`
-	LeaseID           uint    `gorm:"index;default:0" json:"lease_id"`
+
+	// ---- 房源级租赁信息（2026-12-30：员工宿舍以房源为合同单位，不再单独维护合同）----
+	//
+	// 公司宿舍场景里「一间房 = 一份整租合同」：租期、月租金、押金、中介费、
+	// 是否签订合同、出租方直接记在房源上，不再有独立的合同实体。
+	//   StartDate / EndDate  起租期 / 到期日（YYYY-MM-DD 文本，与租户日期同口径）
+	//   MonthlyRent          月租金（整套月租，不是人均价）
+	//   Deposit              押金（一次性，可退）
+	//   AgencyFee / AgencyFeeCycle  中介费及其周期（一次性/月/季/年）
+	//   Signed               是否已签订租赁合同
+	//   Landlord             出租方（房东/出租方名称或联系方式）
+	StartDate      string  `gorm:"size:16" json:"start_date"`
+	EndDate        string  `gorm:"size:16;index" json:"end_date"`
+	MonthlyRent    float64 `gorm:"default:0" json:"monthly_rent"`
+	Deposit        float64 `gorm:"default:0" json:"deposit"`
+	AgencyFee      float64 `gorm:"default:0" json:"agency_fee"`
+	AgencyFeeCycle string  `gorm:"size:16" json:"agency_fee_cycle"`
+	Signed         bool    `gorm:"default:false" json:"signed"`
+	Landlord       string  `gorm:"size:120" json:"landlord"`
 }
 
 // Tenant 租户。宿舍场景同一房间可登记多名在租租户；
@@ -499,10 +516,11 @@ type Bill struct {
 
 func init() {
 	database.RegisterModels(&Room{}, &Tenant{}, &Bill{}, &BusinessConfig{})
-	// 宿舍管理域（2026-12-29 公司宿舍台账改造）：租赁合同（房间之上的批次层）、
-	// 床位与结构化费用项。三张都是**新增表**，AutoMigrate 直接建出来，
-	// 不影响存量数据；房间/租户上的新列也由 AutoMigrate 加列。
-	database.RegisterModels(&Lease{}, &Bed{}, &CostItem{})
+	// 宿舍管理域（2026-12-29 公司宿舍台账改造）：床位与结构化费用项。
+	// 2026-12-30：员工宿舍以房源为合同单位，原租赁合同（Lease）表的字段已并入
+	// rooms（见上面的房源级租赁信息），Lease 模型与表不再使用（老库的 leases
+	// 表保留不删，数据由 0.18.2.0 升级回填到 rooms）。
+	database.RegisterModels(&Bed{}, &CostItem{})
 
 	// 首次启动的站点标题种子：让实例开箱显示"租房管理"而非框架默认标题。
 	// 只在 system_configs 中没有 site_title 记录时写入，不覆盖用户已改的标题。
@@ -546,6 +564,43 @@ func init() {
 				return db.Model(&database.SystemConfig{}).
 					Where("id = ?", cfg.ID).
 					Update("value", "租房管理").Error
+			}
+			return nil
+		},
+	})
+
+	// 0.18.2.0（2026-12-30）：员工宿舍以房源为合同单位，把独立合同表 leases
+	// 的租期/月租金/押金/中介费/是否签合同/出租方回填到对应房源 rooms。
+	// 只回填空值，不覆盖房源自带的租赁信息；幂等（可重复执行）。
+	database.Upgrades = append(database.Upgrades, database.Upgrade{
+		Version: "0.18.2.0",
+		Name:    "rental_lease_merged_into_room",
+		Upgrade: func(db *gorm.DB) error {
+			if !db.Migrator().HasTable("leases") {
+				return nil
+			}
+			stmts := []string{
+				`UPDATE rooms SET start_date = COALESCE(NULLIF(start_date, ''), (SELECT COALESCE(l.start_date, '') FROM leases l WHERE l.id = rooms.lease_id))
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+				`UPDATE rooms SET end_date = COALESCE(NULLIF(end_date, ''), (SELECT COALESCE(l.end_date, '') FROM leases l WHERE l.id = rooms.lease_id))
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+				`UPDATE rooms SET monthly_rent = CASE WHEN COALESCE(monthly_rent, 0) = 0 THEN (SELECT COALESCE(l.monthly_rent, 0) FROM leases l WHERE l.id = rooms.lease_id) ELSE monthly_rent END
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+				`UPDATE rooms SET deposit = CASE WHEN COALESCE(deposit, 0) = 0 THEN (SELECT COALESCE(l.deposit, 0) FROM leases l WHERE l.id = rooms.lease_id) ELSE deposit END
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+				`UPDATE rooms SET agency_fee = CASE WHEN COALESCE(agency_fee, 0) = 0 THEN (SELECT COALESCE(l.agency_fee, 0) FROM leases l WHERE l.id = rooms.lease_id) ELSE agency_fee END
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+				`UPDATE rooms SET agency_fee_cycle = CASE WHEN COALESCE(agency_fee_cycle, '') = '' THEN (SELECT COALESCE(l.agency_fee_cycle, '') FROM leases l WHERE l.id = rooms.lease_id) ELSE agency_fee_cycle END
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+				`UPDATE rooms SET signed = CASE WHEN COALESCE(signed, 0) = 0 THEN (SELECT COALESCE(l.signed, 0) FROM leases l WHERE l.id = rooms.lease_id) ELSE signed END
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+				`UPDATE rooms SET landlord = CASE WHEN COALESCE(landlord, '') = '' THEN (SELECT COALESCE(l.landlord, '') FROM leases l WHERE l.id = rooms.lease_id) ELSE landlord END
+				 WHERE COALESCE(lease_id, 0) > 0 AND EXISTS (SELECT 1 FROM leases l WHERE l.id = rooms.lease_id)`,
+			}
+			for _, q := range stmts {
+				if err := db.Exec(q).Error; err != nil {
+					return err
+				}
 			}
 			return nil
 		},

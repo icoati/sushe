@@ -30,6 +30,10 @@ func buildRoomViews(db *gorm.DB, rooms []Room) []roomView {
 	for _, room := range rooms {
 		tenants := batch.tenantsByRoom[room.ID]
 		view := roomView{Room: room, CurrentTenants: make([]tenantBrief, 0, len(tenants))}
+		// 宿舍派生字段的默认值：月租金（房源级月租金，没填回落默认租金）与到期天数。
+		// 列表页随后还会由 fillDormRoomMetrics 按在住/费用项补齐人均成本等。
+		view.MonthlyRent = roomEffectiveRent(&room)
+		view.DaysToEnd = dormDaysUntil(room.EndDate)
 		for i, tenant := range tenants {
 			if i >= 50 {
 				break

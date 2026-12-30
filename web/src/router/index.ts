@@ -12,7 +12,7 @@ const adminChildren = [
   { path: 'rooms', name: 'RentalRooms', component: () => import('../views/RoomsView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
   // 租赁合同（2026-12-29 宿舍改造）：房间之上的「房源批次」层，
   // 一份合同可含多间房；与房源同属「房源」模块权限。
-  { path: 'leases', name: 'RentalLeases', component: () => import('../views/LeasesView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
+  { path: 'dorm', name: 'DormBeds', component: () => import('../views/LeasesView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
   { path: 'tenants', name: 'RentalTenants', component: () => import('../views/TenantsView.vue'), meta: { requiresAccess: true, module: 'tenants' } },
   // 租户详情统计（2026-12-25）：资料 + 入住天数 + 每月账单/水电/交租记录。
   { path: 'tenants/:id', name: 'RentalTenantDetail', component: () => import('../views/TenantDetailView.vue'), meta: { requiresAccess: true, module: 'tenants' } },

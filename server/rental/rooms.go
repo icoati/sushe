@@ -39,17 +39,17 @@ type roomView struct {
 	//   ResidentCount  在住人数 = 在租租户 + 在住住户成员
 	//   OccupiedBeds  已占用床位数（按绑定床位的在租人员去重）
 	//   VacantBeds    空置床位数 = 床位容量 − 已占用
-	//   MonthlyRent   该房月租金（优先合同租金，其次房间默认租金）
+	//   MonthlyRent   该房月租金（房源级月租金，没填时回落默认租金）
 	//   PerCapitaCost 人均成本 = 月成本 ÷ 在住人数（口径同公司 Excel 台账）
-	//   LeaseNo/LeaseEndDate/DaysToLeaseEnd  绑定的合同与到期信息
-	ResidentCount  int     `gorm:"-" json:"resident_count"`
-	OccupiedBeds   int     `gorm:"-" json:"occupied_beds"`
-	VacantBeds     int     `gorm:"-" json:"vacant_beds"`
-	MonthlyRent    float64 `gorm:"-" json:"monthly_rent"`
-	PerCapitaCost  float64 `gorm:"-" json:"per_capita_cost"`
-	LeaseNo        string  `gorm:"-" json:"lease_no"`
-	LeaseEndDate   string  `gorm:"-" json:"lease_end_date"`
-	DaysToLeaseEnd int     `gorm:"-" json:"days_to_lease_end"`
+	//   DaysToEnd     距合同到期天数（到期日 − 今天；-1 = 未填到期日）
+	// 注：起租期/到期日/押金/中介费/是否签合同/出租方已并入 Room 自身字段
+	// （2026-12-30 起以房源为合同单位，不再有独立的合同视图字段）。
+	ResidentCount int     `gorm:"-" json:"resident_count"`
+	OccupiedBeds  int     `gorm:"-" json:"occupied_beds"`
+	VacantBeds    int     `gorm:"-" json:"vacant_beds"`
+	MonthlyRent   float64 `gorm:"-" json:"monthly_rent"`
+	PerCapitaCost float64 `gorm:"-" json:"per_capita_cost"`
+	DaysToEnd     int     `gorm:"-" json:"days_to_end"`
 }
 
 // billingView 是房间生效计费设置的出参形态。两个"该方式下的金额"都给出，
@@ -128,7 +128,15 @@ type roomRequest struct {
 	CommuteMinutes    int     `json:"commute_minutes"`
 	CommuteNote       string  `json:"commute_note"`
 	BedCapacity       int     `json:"bed_capacity"`
-	LeaseID           uint    `json:"lease_id"`
+	// ---- 房源级租赁信息（2026-12-30：以房源为合同单位）----
+	StartDate      string  `json:"start_date"`
+	EndDate        string  `json:"end_date"`
+	MonthlyRent    float64 `json:"monthly_rent"`
+	Deposit        float64 `json:"deposit"`
+	AgencyFee      float64 `json:"agency_fee"`
+	AgencyFeeCycle string  `json:"agency_fee_cycle"`
+	Signed         bool    `json:"signed"`
+	Landlord       string  `json:"landlord"`
 }
 
 // BeforeCreate 保证所有新建路径（API、导入、申请审核自动建房等）默认使用小区形态。
@@ -333,16 +341,6 @@ func handleRoomCreate(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "请指定要操作的台账（ledger_id）")
 			return
 		}
-		// 宿舍扩展：绑定的租赁合同必须存在于同一台账（2026-12-29）。
-		if msg := checkRoomLeaseBinding(db, writeLedger, req.LeaseID); msg != "" {
-			response.ErrorBadRequest(c, msg)
-			return
-		}
-		// 按项目行级权限：只能绑到被授权项目的合同上（否则合同租金等会跟着串出权限范围）。
-		if !leaseBindable(db, c, writeLedger, req.LeaseID) {
-			response.ErrorBadRequest(c, "绑定的合同不存在")
-			return
-		}
 		// 按项目行级权限：受限成员新建时必须落在被授权的项目里（仅授权一个项目且
 		// 留空时自动归到该项目）。
 		project, ok := normalizeProjectForWrite(db, c, writeLedger, req.Project)
@@ -413,16 +411,6 @@ func handleRoomUpdate(db *gorm.DB) gin.HandlerFunc {
 		}
 		if msg := validateRoomRequest(&req); msg != "" {
 			response.ErrorBadRequest(c, msg)
-			return
-		}
-		// 宿舍扩展：绑定的租赁合同必须存在且同台账（2026-12-29）。
-		if msg := checkRoomLeaseBinding(db, room.LedgerID, req.LeaseID); msg != "" {
-			response.ErrorBadRequest(c, msg)
-			return
-		}
-		// 按项目行级权限：只能绑到被授权项目的合同上。
-		if !leaseBindable(db, c, room.LedgerID, req.LeaseID) {
-			response.ErrorBadRequest(c, "绑定的合同不存在")
 			return
 		}
 		// 按项目行级权限：改完之后的项目必须仍在被授权范围内（不能把房间改挂到
@@ -802,6 +790,20 @@ func validateRoomRequest(req *roomRequest) string {
 	default:
 		return "性别限制只能是 男 / 女 / 混住"
 	}
+	// 房源级租赁信息（2026-12-30）：起租期/到期日选填，填了必须是 YYYY-MM-DD
+	// 且到期日不早于起租期；月租金/押金/中介费不得为负；出租方限 120 字。
+	if !dormValidDate(req.StartDate) || !dormValidDate(req.EndDate) {
+		return "起租期与到期日必须是 YYYY-MM-DD 格式"
+	}
+	if req.StartDate != "" && req.EndDate != "" && req.EndDate < req.StartDate {
+		return "到期日不能早于起租期"
+	}
+	if req.MonthlyRent < 0 || req.Deposit < 0 || req.AgencyFee < 0 {
+		return "月租金、押金与中介费不能为负数"
+	}
+	if len([]rune(strings.TrimSpace(req.Landlord))) > 120 {
+		return "出租方不能超过 120 个字"
+	}
 	// 房东姓名与电话都是选填，但填了就要像样：姓名不超 30 字、电话走与登记链接
 	// 同一套宽松规则（允许座机与分隔符），避免存进打不通的号码。
 	if len([]rune(strings.TrimSpace(req.LandlordName))) > 30 {
@@ -853,7 +855,15 @@ func applyRoomRequest(room *Room, req *roomRequest) {
 	room.CommuteMinutes = req.CommuteMinutes
 	room.CommuteNote = strings.TrimSpace(req.CommuteNote)
 	room.BedCapacity = req.BedCapacity
-	room.LeaseID = req.LeaseID
+	// 房源级租赁信息（2026-12-30：以房源为合同单位）
+	room.StartDate = strings.TrimSpace(req.StartDate)
+	room.EndDate = strings.TrimSpace(req.EndDate)
+	room.MonthlyRent = req.MonthlyRent
+	room.Deposit = req.Deposit
+	room.AgencyFee = req.AgencyFee
+	room.AgencyFeeCycle = strings.TrimSpace(req.AgencyFeeCycle)
+	room.Signed = req.Signed
+	room.Landlord = strings.TrimSpace(req.Landlord)
 	// 房源上的水费/缴费字段是 0.2.2 及以前的遗留列，此处刻意不动：
 	// 编辑房源不会覆盖或清掉老数据，迁移已把有效值搬到租户上。
 }
