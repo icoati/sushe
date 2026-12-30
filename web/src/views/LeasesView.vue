@@ -121,7 +121,7 @@
         <div class="flex flex-wrap items-center gap-3">
           <select v-model.number="bedRoomId" class="input-field !py-2 !w-[240px]" @change="loadBeds">
             <option :value="0">全部房间</option>
-            <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.room_no }}</option>
+            <option v-for="r in rooms" :key="r.id" :value="r.id">{{ roomOptionLabel(r) }}</option>
           </select>
           <button class="btn-brand !py-2" @click="loadBeds">查询</button>
           <button v-if="canEdit && bedRoomId" class="btn-brand !py-2" @click="openBedForm()">新增床位</button>
@@ -173,7 +173,7 @@
         <div class="flex flex-wrap items-center gap-3">
           <select v-model.number="costRoomId" class="input-field !py-2 !w-[220px]" @change="loadCostItems">
             <option :value="0">全部房间</option>
-            <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.room_no }}</option>
+            <option v-for="r in rooms" :key="r.id" :value="r.id">{{ roomOptionLabel(r) }}</option>
           </select>
           <select v-model="costTypeFilter" class="input-field !py-2 !w-[160px]" @change="loadCostItems">
             <option value="">全部类型</option>
@@ -234,7 +234,7 @@
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">房间 *</label>
             <select v-model.number="costForm.room_id" class="input-field">
               <option :value="0">请选择房间</option>
-              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.room_no }}</option>
+              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ roomOptionLabel(r) }}</option>
             </select>
           </div>
           <div>
@@ -294,7 +294,7 @@
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">房间 *</label>
             <select v-model.number="bedForm.room_id" class="input-field" :disabled="!!bedForm.id">
               <option :value="0">请选择房间</option>
-              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.room_no }}</option>
+              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ roomOptionLabel(r) }}</option>
             </select>
           </div>
           <div>
@@ -495,9 +495,15 @@ const costBearerFilter = ref('')
 const rooms = ref<Room[]>([])
 const costFilterCount = computed(() => (costRoomId.value ? 1 : 0) + (costTypeFilter.value ? 1 : 0) + (costBearerFilter.value ? 1 : 0))
 
+// 房间显示名：项目（或小区/分公司）+ 房号，避免不同项目下同名房号（如都有「01号宿舍」）分不清。
+function roomOptionLabel(r: Room) {
+  const head = (r.project || r.community || r.branch || '').trim()
+  return head ? `${head} · ${r.room_no}` : r.room_no
+}
+
 function roomLabel(roomId: number) {
   const r = rooms.value.find((x) => x.id === roomId)
-  return r ? r.room_no : (roomId ? `#${roomId}` : '—')
+  return r ? roomOptionLabel(r) : (roomId ? `#${roomId}` : '—')
 }
 
 async function loadRooms() {
