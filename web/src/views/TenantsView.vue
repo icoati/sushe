@@ -440,34 +440,14 @@
               <td v-if="isVisible('created_at')" class="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">{{ formatAuditTime(t.created_at) }}</td>
               <td v-if="isVisible('updated_at')" class="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">{{ formatAuditTime(t.updated_at) }}</td>
               <TableActionColumn v-if="isVisible('operation')" tag="td" :sticky="stickyAction" padding="py-3 px-4">
-                <!-- 操作按钮（2026-12-30 用户要求：去掉「合同」「附件」，主操作顺序改为 续租、退租、编辑、删除，
-                     其余收进「更多」；点击展开，手机没有悬停） -->
-                <RowActionMenu>
+                <!-- 操作按钮（2026-12-30 用户要求：去掉「合同」「附件」，顺序 续租、退租、编辑、删除；
+                     2026-12-30 再去掉「更多」下拉，只留这四个操作） -->
+                <span class="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:gap-x-3">
                   <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-brand-600 dark:text-brand-300 hover:underline" @click="openRenew(t)">续租</button>
                   <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-amber-600 dark:text-amber-300 hover:underline" @click="checkoutOnly(t)">退租</button>
                   <button v-if="ledgerStore.canEdit('tenants')" class="text-brand-600 dark:text-brand-300 hover:underline" @click="openEdit(t)">编辑</button>
                   <button v-if="ledgerStore.canFull('tenants')" class="text-destructive hover:underline" @click="remove(t)">删除</button>
-                  <template #more>
-                    <RouterLink
-                      v-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills')"
-                      :to="{ name: 'RentalTenantDetail', params: { id: t.id } }"
-                      class="text-brand-600 dark:text-brand-300"
-                    >详情与统计</RouterLink>
-                    <button v-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills')" class="text-brand-600 dark:text-brand-300" @click="openCheckinReceipts(t)">入住单据</button>
-                    <button v-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills')" class="text-brand-600 dark:text-brand-300" @click="openFirstBill(t)">首期账单</button>
-                    <!-- 住户成员：只登记身份、不参与计费；0 人时也留入口（随时补录） -->
-                    <button class="text-brand-600 dark:text-brand-300" @click="openMembers(t)">
-                      {{ t.members_count ? `成员 ${t.members_count}` : '＋成员' }}
-                    </button>
-                    <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-brand-600 dark:text-brand-300" @click="openTransfer(t)">换房</button>
-                    <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkout(t)">退租结算</button>
-                    <button v-else-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills') && t.checkout_settlement_id" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">结算单</button>
-                    <button v-else-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills')" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">补结算</button>
-                    <button v-if="ledgerStore.canEdit('tenants')" class="text-brand-600 dark:text-brand-300" @click="openAccount(t)">
-                      账号<span v-if="t.account_user_id" class="ml-0.5 text-emerald-600 dark:text-emerald-400" title="已关联登录账号">✓</span>
-                    </button>
-                  </template>
-                </RowActionMenu>
+                </span>
               </TableActionColumn>
             </tr>
           </tbody>
@@ -530,32 +510,13 @@
           </div>
 
           <div class="flex items-center gap-3 pt-0.5 border-t border-border/60 text-xs">
-            <!-- 手机端同样收起：主操作 续租、退租、编辑、删除（去掉合同/附件），其余进「更多」，避免按钮换行占掉卡片高度 -->
-            <RowActionMenu>
+            <!-- 手机端同样只留 续租、退租、编辑、删除（去掉合同/附件与「更多」） -->
+            <span class="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:gap-x-3">
               <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-brand-600 dark:text-brand-300" @click="openRenew(t)">续租</button>
               <button v-if="ledgerStore.canEdit('tenants') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkoutOnly(t)">退租</button>
               <button v-if="ledgerStore.canEdit('tenants')" class="text-brand-600 dark:text-brand-300" @click="openEdit(t)">编辑</button>
               <button v-if="ledgerStore.canFull('tenants')" class="text-destructive" @click="remove(t)">删除</button>
-              <template #more>
-                <RouterLink
-                  v-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills')"
-                  :to="{ name: 'RentalTenantDetail', params: { id: t.id } }"
-                  class="text-brand-600 dark:text-brand-300"
-                >详情与统计</RouterLink>
-                <button v-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills')" class="text-brand-600 dark:text-brand-300" @click="openCheckinReceipts(t)">入住单据</button>
-                <button v-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills')" class="text-brand-600 dark:text-brand-300" @click="openFirstBill(t)">首期账单</button>
-                <button class="text-brand-600 dark:text-brand-300" @click="openMembers(t)">
-                  {{ t.members_count ? `成员 ${t.members_count}` : '成员' }}
-                </button>
-                <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-brand-600 dark:text-brand-300" @click="openTransfer(t)">换房</button>
-                <button v-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills') && t.active" class="text-amber-600 dark:text-amber-300" @click="checkout(t)">退租结算</button>
-                <button v-else-if="ledgerStore.canView('tenants') && ledgerStore.canView('bills') && t.checkout_settlement_id" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">结算单</button>
-                <button v-else-if="ledgerStore.canEdit('tenants') && ledgerStore.canEdit('bills')" class="text-brand-600 dark:text-brand-300" @click="checkout(t)">补结算</button>
-                <button v-if="ledgerStore.canEdit('tenants')" class="text-brand-600 dark:text-brand-300" @click="openAccount(t)">
-                  账号<span v-if="t.account_user_id" class="ml-0.5 text-emerald-600 dark:text-emerald-400">✓</span>
-                </button>
-              </template>
-            </RowActionMenu>
+            </span>
           </div>
         </div>
       </div>
@@ -1265,7 +1226,6 @@ import PageHeader from '../components/PageHeader.vue'
 import ListActionBar from '../components/ListActionBar.vue'
 import SelectionCheckbox from '../components/SelectionCheckbox.vue'
 import TableActionColumn from '../components/TableActionColumn.vue'
-import RowActionMenu from '../components/RowActionMenu.vue'
 import { useTableSelection } from '../composables/useTableSelection'
 import { batchResultOf, useBatchAction } from '../composables/useBatchAction'
 import Pagination from '../components/Pagination.vue'
