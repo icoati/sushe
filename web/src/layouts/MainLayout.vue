@@ -102,17 +102,6 @@
             </template>
         </nav>
 
-        <!-- 支持作者（仅超级管理员显示，已支持当前版本后隐藏至下次升级；退出登录/账号信息已收敛到右上角头像菜单） -->
-        <div v-if="authStore.isSuperAdmin && !supportStore.donateSupported" class="px-4 pb-2">
-          <button
-            class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold text-amber-600 dark:text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 transition-colors"
-            @click="openSupport"
-          >
-            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-            支持作者
-          </button>
-        </div>
-
         <!-- GitHub 入口（issue #19）：随时可以跳转项目主页与问题反馈 -->
         <div v-if="authStore.isSuperAdmin" class="px-4 pb-3">
           <a
@@ -157,23 +146,8 @@
                      当前页标题（面包屑第二段）sm 起再显示 -->
                 <div class="flex items-center gap-1.5 text-sm">
                   <RouterLink to="/admin" class="font-semibold text-foreground hover:text-brand-600 dark:hover:text-brand-300 transition-colors truncate">{{ authStore.siteTitle }}</RouterLink>
-                  <!-- 版本号就是「版本与更新」的常驻入口（管理员可点）：
-                       不再只在检测到新版本时才出现升级条，平时也能点开看版本、手动检查。
-                       有新版本时常驻入口高亮成品牌色并带一个小圆点提示。 -->
-                  <button
-                    v-if="versionInfo && authStore.isSuperAdmin"
-                    type="button"
-                    class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium tabular-nums border transition-colors"
-                    :class="supportStore.updateInfo?.has_update
-                      ? 'bg-brand-500/15 text-brand-600 dark:text-brand-300 border-brand-500/40 hover:bg-brand-500/25'
-                      : 'bg-muted text-muted-foreground border-border/50 hover:text-foreground hover:bg-muted/70'"
-                    title="版本与更新（仅超级管理员可检查新版本 / 一键更新）"
-                    @click="supportStore.openUpdateDialog()"
-                  >
-                    <span v-if="supportStore.updateInfo?.has_update" class="w-1.5 h-1.5 rounded-full bg-brand-500"></span>
-                    {{ versionInfo }}
-                  </button>
-                  <span v-else-if="versionInfo" class="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium tabular-nums bg-muted text-muted-foreground border border-border/50">{{ versionInfo }}</span>
+                  <!-- 版本号：2026-12-30 用户要求去掉版本更新，只留只读的版本号 -->
+                  <span v-if="versionInfo" class="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium tabular-nums bg-muted text-muted-foreground border border-border/50">{{ versionInfo }}</span>
                   <svg class="hidden sm:block w-4 h-4 text-muted-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                   <span class="hidden sm:inline text-foreground font-semibold truncate">{{ currentTitle }}</span>
                 </div>
@@ -227,45 +201,7 @@
            sm 起恢复 p-6 / pb-8。顶栏在窄屏是两行（约 106px），页边距收紧一点补回来。 -->
       <main
         class="flex-1 min-w-0 p-3 pb-24 sm:p-6 sm:pb-28 lg:pb-8 xl:p-8 overflow-visible"
-        :style="route.name === 'Home' && supportStore.bannerVisible && authStore.isSuperAdmin ? { paddingTop: '5px' } : undefined"
       >
-        <!-- 新版本提示条（管理员，每个最新版本一次）；一键更新 + 多下载入口 -->
-        <div v-if="supportStore.updateBannerVisible && authStore.isSuperAdmin" class="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-brand-500/30 bg-brand-500/10 px-4 py-3">
-          <div class="text-sm text-foreground min-w-0">
-            <span>
-              🎉 发现新版本 <strong>{{ supportStore.updateInfo?.latest }}</strong>（当前 {{ supportStore.updateInfo?.current }}），建议升级以获得最新功能和修复。
-            </span>
-            <p v-if="supportStore.applyMessage" class="text-xs mt-0.5"
-              :class="supportStore.applyStage === 'failed' && /已更新|重启完成/.test(supportStore.applyMessage) ? 'text-emerald-600 dark:text-emerald-400' : /失败|超时/.test(supportStore.applyMessage) ? 'text-destructive' : 'text-muted-foreground'">
-              {{ supportStore.applyMessage }}
-            </p>
-            <span class="block sm:inline sm:ml-2 mt-1.5 sm:mt-0">
-              <!-- 飞牛安装形态不渲染一键更新（自替换曾致更新后白屏），只留提示与下载入口 -->
-              <button v-if="supportStore.updateInfo?.fpk_assets?.length && !supportStore.isFnosInstall" type="button"
-                class="btn-brand !py-1 !px-2.5 !text-xs mr-2 align-middle"
-                :disabled="supportStore.applying"
-                @click="supportStore.applyNewVersion()">
-                {{ supportStore.applyButtonText }}
-              </button>
-              <a v-for="fpk in supportStore.updateInfo?.fpk_assets ?? []" :key="fpk.url" :href="fpk.url" target="_blank" rel="noopener"
-                class="mr-2 text-brand-600 dark:text-brand-300 hover:underline">
-                {{ /arm|aarch/.test(fpk.name) ? 'ARM' : 'x86' }}包直链
-              </a>
-              <a :href="supportStore.updateInfo?.gitee_url" target="_blank" rel="noopener" class="mr-2 text-brand-600 dark:text-brand-300 hover:underline">Gitee 发行版</a>
-              <a :href="supportStore.updateInfo?.github_url" target="_blank" rel="noopener" class="text-brand-600 dark:text-brand-300 hover:underline">GitHub</a>
-            </span>
-          </div>
-          <button class="text-muted-foreground hover:text-foreground text-lg leading-none px-1" title="关闭" @click="supportStore.dismissUpdateBanner()">×</button>
-        </div>
-
-        <!-- 赞赏横幅仅总览显示：仅首次注册的超级管理员可见；已支持或关闭当前版本后隐藏，升级后重新出现。 -->
-        <div v-if="supportStore.bannerVisible && route.name === 'Home' && authStore.isSuperAdmin" class="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs">
-          <span class="text-foreground">
-            ❤ <button class="font-semibold text-brand-600 dark:text-brand-300 hover:underline" @click="supportStore.open()">支持作者</button>（不支持也不影响使用）。
-          </span>
-          <button class="text-muted-foreground hover:text-foreground text-base leading-none px-0.5" title="关闭" @click="supportStore.dismissBanner()">×</button>
-        </div>
-
         <RouterView v-slot="{ Component }">
           <!-- 手机端体验：短淡入即可（out-in 长动画会有"停顿-再出现"的卡顿感） -->
           <!-- 不用 mode="out-in"：Vue 3.5 下 keyed 异步路由组件可能停在 leave 占位，
@@ -313,24 +249,6 @@
       </div>
     </nav>
 
-    <!-- 赞赏支持弹窗（安全问题引导优先，让位不渲染） -->
-    <!-- 未支持时始终保留手动入口：横幅隐藏（关闭或打开弹窗后）则显示支持按钮 -->
-    <button
-      v-if="authStore.isSuperAdmin && !supportStore.donateSupported && !(route.name === 'Home' && supportStore.bannerVisible)"
-      type="button"
-      class="fixed right-4 bottom-20 lg:bottom-6 z-40 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-surface/95 px-3 py-1.5 text-xs font-semibold text-foreground shadow-lg backdrop-blur transition hover:bg-surface lg:hidden"
-      title="支持作者"
-      aria-label="支持作者"
-      @click="supportStore.open()"
-    >
-      <span aria-hidden="true">❤</span>支持作者
-    </button>
-
-    <SupportModal v-if="!showSecurityModal && authStore.isSuperAdmin" />
-
-    <!-- 版本与更新弹窗：顶栏版本号按钮与系统设置卡片共用 -->
-    <UpdateDialog v-if="authStore.isSuperAdmin" />
-
     <!-- Security question prompt -->
     <Modal v-model="showSecurityModal" title="设置安全问题" :closable="false">
       <div class="flex flex-col items-center text-center gap-4 py-2">
@@ -367,19 +285,15 @@ import { getMyAdminPerms, type MyAdminPerms } from '../api/user'
 import { permScore } from '../utils/perm'
 import { moduleEnabled, BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 import { landingRouteName } from '../router'
-import { useSupportStore } from '../stores/support'
 import { useBusinessConfigStore } from '../stores/businessConfig'
 import UiThemeToggle from '../components/ui/ThemeToggle.vue'
 import Modal from '../components/Modal.vue'
-import SupportModal from '../components/SupportModal.vue'
-import UpdateDialog from '../components/UpdateDialog.vue'
 import LedgerSwitcher from '../components/LedgerSwitcher.vue'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
-const supportStore = useSupportStore()
 const businessConfigStore = useBusinessConfigStore()
 // 业务权限的唯一口径是**当前台账**（ledgerStore）：侧栏菜单、底部导航、角标与
 // 页面内按钮、路由守卫全部读它，菜单亮着就一定点得动。
@@ -451,7 +365,6 @@ onMounted(async () => {
       tenantPortalBound.value = !!res.data?.data?.bound
     } catch { /* 未绑定或不可用：不显示入口 */ }
   }
-  supportStore.init(authStore.isSuperAdmin)
   // 未结账单角标：立即拉一次，之后每 5 分钟刷新
   refreshUnsettledBadge()
   badgeTimer = window.setInterval(refreshUnsettledBadge, 5 * 60 * 1000)
@@ -593,11 +506,6 @@ function handleLogout() {
   ledgerStore.reset()
   businessConfigStore.reset()
   router.push('/login')
-}
-
-// "支持作者"入口只对超级管理员渲染，普通管理员与普通用户都看不到。
-function openSupport() {
-  supportStore.open()
 }
 
 const showSecurityModal = ref(false)
