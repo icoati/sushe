@@ -61,32 +61,6 @@
          2026-12-30 公司宿舍裁剪：抄表/账单/收款关闭时，缴费提醒一起隐藏 -->
     <NotifyChannelsCard v-if="ledgerStore.canRead && billingEnabled" class="mt-4" />
 
-    <!-- 帮助与反馈：项目地址只对超级管理员显示（2026-12-22 用户要求） -->
-    <section v-if="authStore.isSuperAdmin" class="surface rounded-2xl p-3.5 sm:p-6 mt-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h3 class="text-sm font-bold text-foreground">帮助与反馈</h3>
-          <p class="text-[11px] sm:text-sm text-muted-foreground mt-0.5">
-            使用中遇到问题或有新点子，欢迎到 GitHub 提 issue，也欢迎查看项目主页与更新。
-          </p>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <a
-            href="https://github.com/TechFunWay/rental"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn-ghost !px-3 !py-2 text-xs"
-          >GitHub 项目主页</a>
-          <a
-            href="https://github.com/TechFunWay/rental/issues"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn-ghost !px-3 !py-2 text-xs"
-          >问题反馈</a>
-        </div>
-      </div>
-    </section>
-
   </div>
 </template>
 
