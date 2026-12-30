@@ -2,9 +2,10 @@
   <div class="page-container animate-fade-in">
     <PageHeader title="宿舍房源" description="房号、床位容量、归属合同与人均住宿成本">
       <template #actions>
-        <!-- 免登录的房源登记（村委/中介场景）：一个台账一个链接 -->
-        <button v-if="ledgerStore.canEdit('rooms')" class="btn-ghost" @click="showRoomApplyLink = true">房源登记链接</button>
-        <button v-if="ledgerStore.canView('rooms')" class="btn-ghost" @click="showRoomApplications = true">
+        <!-- 免登录的房源登记（村委/中介场景）：一个台账一个链接。
+             2026-12-30 公司宿舍裁剪：自助申请入口整体关闭（见 utils/features.ts 的 SELF_SERVICE_ENABLED）。 -->
+        <button v-if="selfServiceEnabled && ledgerStore.canEdit('rooms')" class="btn-ghost" @click="showRoomApplyLink = true">房源登记链接</button>
+        <button v-if="selfServiceEnabled && ledgerStore.canView('rooms')" class="btn-ghost" @click="showRoomApplications = true">
           待审房源<span
             v-if="roomApplyPending"
             class="ml-1 px-1.5 rounded-full text-[11px] bg-amber-500/15 text-amber-600 dark:text-amber-300 tabular-nums"
@@ -220,7 +221,7 @@
               <td v-if="isVisible('updated_at')" class="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">{{ formatAuditTime(r.updated_at) }}</td>
               <TableActionColumn v-if="isVisible('operation')" tag="td" :sticky="stickyAction">
                 <button class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openDetail(r)">详情</button>
-                <button v-if="ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openApplyLink(r)">登记链接</button>
+                <button v-if="selfServiceEnabled && ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openApplyLink(r)">登记链接</button>
                 <button v-if="ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openEdit(r)">编辑</button>
                 <button v-if="ledgerStore.canFull('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openMove(r)">移动</button>
                 <button v-if="ledgerStore.canFull('rooms') && r.has_bills && !r.archived" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="archive(r)">归档</button>
@@ -269,7 +270,7 @@
 
           <div class="flex items-center gap-3 pt-0.5 border-t border-border/60 text-xs">
             <button class="text-brand-600 dark:text-brand-300" @click="openDetail(r)">详情</button>
-            <button v-if="ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300" @click="openApplyLink(r)">登记链接</button>
+            <button v-if="selfServiceEnabled && ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300" @click="openApplyLink(r)">登记链接</button>
             <button v-if="ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300" @click="openEdit(r)">编辑</button>
             <button v-if="ledgerStore.canFull('rooms')" class="text-brand-600 dark:text-brand-300" @click="openMove(r)">移动</button>
             <button v-if="ledgerStore.canFull('rooms') && r.has_bills && !r.archived" class="text-brand-600 dark:text-brand-300 ml-auto" @click="archive(r)">归档</button>
@@ -767,7 +768,7 @@ import {
   type HouseType, type Room, type RoomApplyLink, type RoomView, type SortOrder,
 } from '../api/rental'
 import { getLeases, DORM_GENDERS, type LeaseRow } from '../api/dorm'
-import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
+import { BILLING_MODULES_ENABLED as billingEnabled, SELF_SERVICE_ENABLED as selfServiceEnabled } from '../utils/features'
 
 const route = useRoute()
 const router = useRouter()

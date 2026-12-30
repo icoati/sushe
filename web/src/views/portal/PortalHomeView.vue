@@ -3,6 +3,7 @@
     <PageHeader title="我的资料" description="这里是你登记的信息，如需修改请提交申请由房东审核">
       <template #actions>
         <button
+          v-if="selfServiceEnabled"
           class="btn-brand !py-2"
           :disabled="!profile || profile.pending_change"
           :title="profile?.pending_change ? '已有一条待审核的申请' : ''"
@@ -170,6 +171,7 @@
 </template>
 
 <script setup lang="ts">
+import { SELF_SERVICE_ENABLED as selfServiceEnabled } from '../../utils/features'
 import { formatDateTime } from '../../utils/datetime'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.vue'

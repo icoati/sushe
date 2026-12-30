@@ -3,7 +3,7 @@ import { useAuthStore } from '../stores/auth'
 import { useLedgerStore } from '../stores/ledger'
 import type { ModuleKey } from '../api/rental'
 import { getMyAdminPerms, type MyAdminPerms } from '../api/user'
-import { moduleEnabled, BILLING_MODULES_ENABLED } from '../utils/features'
+import { moduleEnabled, BILLING_MODULES_ENABLED, SELF_SERVICE_ENABLED } from '../utils/features'
 
 // 后台（/admin）下的全部子路由。2026-12-30 起按功能开关过滤：
 // 抄表 / 账单 / 收款三个模块关闭时，对应路由不注册。
@@ -241,6 +241,13 @@ function firstAdminRoute(perms: MyAdminPerms): string | null {
 router.beforeEach(async (to, from, next) => {
   const authStore = useAuthStore()
   await authStore.init()
+
+  // 2026-12-30 公司宿舍裁剪：公开的自助登记页（租客登记 / 房源登记）关闭后直接失效，
+  // 旧二维码/链接扫进来也不再展示表单（见 utils/features.ts 的 SELF_SERVICE_ENABLED）。
+  if (!SELF_SERVICE_ENABLED && (to.name === 'TenantApply' || to.name === 'RoomApply')) {
+    next({ path: '/admin' })
+    return
+  }
 
   const fnosEnabled = import.meta.env.VITE_FNOS_APP === 'true'
   if (authStore.setupRequired && to.name !== 'Register') {

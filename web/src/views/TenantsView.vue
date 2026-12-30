@@ -2,12 +2,13 @@
   <div class="page-container animate-fade-in">
     <PageHeader title="住宿员工" description="入住登记与退宿管理：一房多人、一人一床，支持按工号与部门汇总">
       <template #actions>
-        <button class="btn-ghost relative" @click="openApplications">
+        <!-- 2026-12-30 公司宿舍裁剪：租客自助申请入口关闭（见 utils/features.ts 的 SELF_SERVICE_ENABLED）。 -->
+        <button v-if="selfServiceEnabled" class="btn-ghost relative" @click="openApplications">
           入住申请
           <span v-if="pendingCount" class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">{{ pendingCount > 9 ? '9+' : pendingCount }}</span>
         </button>
         <!-- 租户提交的资料变更申请（v0.6.10）：待审时带红点，点开逐项对照后通过/驳回 -->
-        <button class="btn-ghost relative" @click="showChangeReview = true">
+        <button v-if="selfServiceEnabled" class="btn-ghost relative" @click="showChangeReview = true">
           资料变更申请
           <span v-if="changePendingCount" class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">{{ changePendingCount > 9 ? '9+' : changePendingCount }}</span>
         </button>
@@ -1283,7 +1284,7 @@ import TenantTransferModal from '../components/TenantTransferModal.vue'
 import CheckinReceiptsModal from '../components/CheckinReceiptsModal.vue'
 import FirstBillGenerateModal from '../components/FirstBillGenerateModal.vue'
 import { getChangeRequestPendingCount } from '../api/tenant'
-import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
+import { BILLING_MODULES_ENABLED as billingEnabled, SELF_SERVICE_ENABLED as selfServiceEnabled } from '../utils/features'
 import { getBeds, type BedRow } from '../api/dorm'
 import { toast } from '../utils/toast'
 import { useResizableColumns } from '../composables/useResizableColumns'
