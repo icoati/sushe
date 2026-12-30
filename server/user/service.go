@@ -74,6 +74,9 @@ var (
 	ErrPhoneInvalid  = errors.New("手机号格式不正确")
 	// ErrDisplayNameTooLong 显示名按 Unicode 字符计数，最多 40 个字符。
 	ErrDisplayNameTooLong = errors.New("显示名不能超过40个字符")
+	// ErrUsernameRequired / ErrUsernameTooLong 管理员直接新增账号时的用户名校验。
+	ErrUsernameRequired = errors.New("请输入用户名")
+	ErrUsernameTooLong  = errors.New("用户名不能超过64个字符")
 )
 
 // FnOSIdentity is the trusted identity context added by the fnOS unified
@@ -200,6 +203,66 @@ func validatePhone(phone string) error {
 		return ErrPhoneInvalid
 	}
 	return nil
+}
+
+// AdminCreateUser 管理员直接创建账号（2026-12-30 用户要求：管理员账户直接添加账号，
+// 用户名密码直接写入系统，不用对方先去注册再审核）。
+//
+// 与自助注册（RegisterWithRole）的区别：
+//   - 跳过 allow_register / register_need_approval：管理员建的账号直接可用（status=1）；
+//   - 角色固定为普通用户 user、is_super=false；业务权限仍按台账在各台账「成员与权限」里维护；
+//   - 手机号选填（填了才校验格式）；用户名/密码校验规则与注册一致；
+//   - 同一事务里跑用户创建钩子（自动建个人台账），任何一步失败整体回滚，不留半残账号。
+func AdminCreateUser(db *gorm.DB, username, password, phone string) (*database.User, error) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, ErrUsernameRequired
+	}
+	if len([]rune(username)) > 64 {
+		return nil, ErrUsernameTooLong
+	}
+	var created database.User
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var existing database.User
+		if err := tx.Where("username = ?", username).First(&existing).Error; err == nil {
+			return ErrUserExists
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err := validatePassword(password); err != nil {
+			return err
+		}
+		phone = normalizePhone(phone)
+		if err := validatePhone(phone); err != nil {
+			return err
+		}
+		hashedPassword, err := auth.HashPassword(password)
+		if err != nil {
+			return err
+		}
+		user := database.User{
+			Username:    username,
+			Password:    hashedPassword,
+			Phone:       phone,
+			Role:        RoleUser,
+			Status:      1,
+			IsSuper:     false,
+			APIKey:      auth.GenerateAPIKey(),
+			AuthVersion: 1,
+		}
+		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+		if err := database.RunUserCreateHooks(tx, user.ID); err != nil {
+			return err
+		}
+		created = user
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &created, nil
 }
 
 // Register 是历史入口（不指定角色），等价于 RegisterWithRole(..., "", ...)。

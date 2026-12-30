@@ -95,6 +95,7 @@
           <p class="text-sm text-muted-foreground">管理账号（启用/禁用、重置密码、删除）；业务权限按台账在各台账的「成员与权限」里维护</p>
         </div>
         <div class="flex items-center gap-2 w-full sm:w-auto">
+          <button type="button" class="btn-brand whitespace-nowrap" @click="openCreateUser">＋ 新增账号</button>
           <div class="relative flex-1 sm:flex-none">
             <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
             <input v-model="search" type="text" placeholder="搜索昵称/用户名..." class="input-field !pl-10 sm:w-64" @keyup.enter="reload" />
@@ -271,6 +272,32 @@
         </div>
       </div>
     </div>
+
+    <!-- 新增账号（2026-12-30 用户要求：管理员直接填用户名密码建号，不用对方先注册再审核） -->
+    <Modal v-model="createUserOpen" title="新增账号">
+      <form class="space-y-4" novalidate @submit.prevent="confirmCreateUser">
+        <div>
+          <label class="block text-sm font-medium text-foreground mb-1.5">用户名 *</label>
+          <input v-model="newUserForm.username" type="text" class="input-field" placeholder="登录用用户名，如 zhangsan" autocomplete="off" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-foreground mb-1.5">密码 *</label>
+          <input v-model="newUserForm.password" type="password" class="input-field" placeholder="至少 6 位" autocomplete="new-password" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-foreground mb-1.5">手机号（选填）</label>
+          <input v-model="newUserForm.phone" type="text" class="input-field" placeholder="仅联系/认人用，不参与登录" />
+        </div>
+        <p class="text-xs text-muted-foreground leading-5">
+          账号创建后直接可用（跳过注册与审核），角色为普通用户；业务权限请在台账的「成员与权限」里邀请并授权。
+        </p>
+        <div v-if="createUserError" class="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-lg">{{ createUserError }}</div>
+        <div class="flex gap-3 pt-1">
+          <button type="button" @click="createUserOpen = false" class="btn-ghost flex-1">取消</button>
+          <button type="submit" :disabled="createUserLoading" class="btn-brand flex-1">{{ createUserLoading ? '创建中…' : '创建账号' }}</button>
+        </div>
+      </form>
+    </Modal>
 
     <!-- 重置密码 -->
     <Modal v-model="resetModalVisible" title="重置密码">
@@ -449,7 +476,7 @@ import { useTableSelection } from '../composables/useTableSelection'
 import { batchResultOf, useBatchAction } from '../composables/useBatchAction'
 import {
   batchDeleteUsers, batchSetUserStatus,
-  getUsers, updateUser, toggleUserStatus, deleteUser, resetUserPassword,
+  createUserByAdmin, getUsers, updateUser, toggleUserStatus, deleteUser, resetUserPassword,
   getMyAdminPerms, setUserSuper, setUserAdminPerms, type AdminPermDef, type MyAdminPerms,
 } from '../api/user'
 import Modal from '../components/Modal.vue'
@@ -798,6 +825,45 @@ function batchSetStatus(status: 0 | 1) {
 }
 
 // ---- 重置密码 ----
+
+// 新增账号（2026-12-30）
+const createUserOpen = ref(false)
+const createUserLoading = ref(false)
+const createUserError = ref('')
+const newUserForm = ref({ username: '', password: '', phone: '' })
+
+function openCreateUser() {
+  createUserError.value = ''
+  newUserForm.value = { username: '', password: '', phone: '' }
+  createUserOpen.value = true
+}
+
+async function confirmCreateUser() {
+  const username = newUserForm.value.username.trim()
+  if (!username) { createUserError.value = '请输入用户名'; return }
+  const pwdErr = passwordValidationError(newUserForm.value.password)
+  if (pwdErr) { createUserError.value = pwdErr; return }
+  createUserLoading.value = true
+  createUserError.value = ''
+  try {
+    const res = await createUserByAdmin({
+      username,
+      password: newUserForm.value.password,
+      phone: newUserForm.value.phone.trim() || undefined,
+    })
+    if (res.data?.code === 0) {
+      toast(`账号「${username}」已创建，可直接登录`)
+      createUserOpen.value = false
+      await loadUsers()
+    } else {
+      createUserError.value = res.data?.message || '创建失败'
+    }
+  } catch (err: any) {
+    createUserError.value = err?.response?.data?.message || '创建失败'
+  } finally {
+    createUserLoading.value = false
+  }
+}
 
 const resetModalVisible = ref(false)
 const resetTarget = ref<any>(null)

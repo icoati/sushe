@@ -471,6 +471,41 @@ func handleRegenerateAPIKey(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// handleAdminCreateUser 管理员直接新增账号（用户名 + 密码，2026-12-30 用户要求）。
+// 创建的账号直接可用（跳过注册审核），角色为普通用户；业务权限在台账「成员与权限」里分配。
+func handleAdminCreateUser(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+			Phone    string `json:"phone"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ErrorBadRequest(c, "请输入用户名和密码")
+			return
+		}
+		created, err := AdminCreateUser(db, req.Username, req.Password, req.Phone)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrUserExists):
+				response.Error(c, http.StatusConflict, response.CodeUserExists, err.Error())
+			case errors.Is(err, ErrPasswordTooShort), errors.Is(err, ErrPasswordTooLong),
+				errors.Is(err, ErrPhoneInvalid), errors.Is(err, ErrUsernameRequired), errors.Is(err, ErrUsernameTooLong):
+				response.ErrorBadRequest(c, err.Error())
+			default:
+				response.ErrorInternal(c, "创建账号失败")
+			}
+			return
+		}
+		response.Success(c, gin.H{
+			"id":       created.ID,
+			"username": created.Username,
+			"role":     created.Role,
+			"status":   created.Status,
+		})
+	}
+}
+
 func handleGetAllUsers(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page := utils.Atoi(c.Query("page"), 1)
@@ -662,6 +697,7 @@ func RegisterRoutes(publicGroup *gin.RouterGroup, optionalAuthGroup *gin.RouterG
 	// 用户管理相关接口按 AdminPermUsers 细粒度放行（2026-12-03）：
 	// 超管恒通过，普通管理员要勾了「用户管理」才能用。
 	userPerm := RequireAdminPerm(db, AdminPermUsers)
+	adminGroup.POST("/users", userPerm, handleAdminCreateUser(db))
 	adminGroup.GET("/users", userPerm, handleGetAllUsers(db))
 	adminGroup.PUT("/users/:id", userPerm, handleUpdateUser(db))
 	adminGroup.DELETE("/users/:id", userPerm, handleDeleteUser(db))

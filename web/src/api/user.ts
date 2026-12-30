@@ -18,6 +18,11 @@ export function getUsers(page: number, pageSize: number, search?: string) {
   return request.get('/api/users', { params: { page, pageSize, search } })
 }
 
+/** 管理员直接新增账号（2026-12-30 用户需求：用户名 + 密码直接入库，账号立即可用、无需注册审核）。 */
+export function createUserByAdmin(data: { username: string; password: string; phone?: string }) {
+  return request.post('/api/users', data)
+}
+
 export function updateUser(id: number, data: Record<string, any>) {
   return request.put(`/api/users/${id}`, data)
 }
