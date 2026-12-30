@@ -190,6 +190,7 @@ import RoomPhotoSection from './RoomPhotoSection.vue'
 import TenantDepositPhotos from './TenantDepositPhotos.vue'
 import { genderLabel } from '../utils/id-card'
 import { roomReferralText } from '../utils/referral'
+import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 import { useLedgerStore } from '../stores/ledger'
 import { toast } from '../utils/toast'
 import { defaultBilling, fetchBillingDefaults, numText, roomBillingSummary, type BillingDefaults } from '../utils/billing'
@@ -277,17 +278,20 @@ const roomFacts = computed(() => {
     // 面积与定位地址在 2026-10-20 新增；未填时不占位置（老房源不用补）。
     ...(Number(r.area_size || 0) > 0 ? [{ label: '建筑面积', value: `${numText(r.area_size)} ㎡` }] : []),
     ...(r.address ? [{ label: '定位地址', value: r.address }] : []),
-    { label: '卫生费', value: `${fmtMoney(r.default_sanitation_fee)} 元/月` },
-    { label: '管理费（物业费）', value: `${fmtMoney(r.default_management_fee)} 元/月` },
-    ...(elecEnabled.value ? [{ label: elecLabel, value: elecText }] : []),
-    ...(gasEnabled.value ? [{ label: '燃气单价', value: `${numText(gas)} 元/方` }] : []),
-    { label: '计费与缴费（随租户）', value: roomBillingSummary(r.billing) },
+    // 2026-12-30 公司宿舍裁剪：抄表/账单/收款关闭时，与计费、单价、抄表底数相关的行都不显示
+    ...(billingEnabled ? [
+      { label: '卫生费', value: `${fmtMoney(r.default_sanitation_fee)} 元/月` },
+      { label: '管理费（物业费）', value: `${fmtMoney(r.default_management_fee)} 元/月` },
+      ...(elecEnabled.value ? [{ label: elecLabel, value: elecText }] : []),
+      ...(gasEnabled.value ? [{ label: '燃气单价', value: `${numText(gas)} 元/方` }] : []),
+      { label: '计费与缴费（随租户）', value: roomBillingSummary(r.billing) },
+    ] : []),
     // 房东信息与介绍费都只在有值时才显示（选填字段不留空行）
     ...(r.landlord_name ? [{ label: '房东', value: r.landlord_name }] : []),
     ...(r.landlord_phone ? [{ label: '联系电话', value: r.landlord_phone }] : []),
     ...(roomReferralText(r) ? [{ label: '介绍费', value: roomReferralText(r) }] : []),
     // 抄表底数按启用的表种拼（关掉的表不占位，标签也跟着变短）
-    ...(initialReadingsText(r) ? [{ label: `抄表底数（${initialReadingsLabel}）`, value: initialReadingsText(r) }] : []),
+    ...(billingEnabled && initialReadingsText(r) ? [{ label: `抄表底数（${initialReadingsLabel}）`, value: initialReadingsText(r) }] : []),
   ]
 })
 

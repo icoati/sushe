@@ -102,6 +102,10 @@ export function useResizableColumns(
   }
 
   function isVisible(key: string) {
+    // 没在列配置里的 key 一律不显示（2026-12-30 公司宿舍裁剪引入：某个模块关闭时，
+    // 页面的列数组会被过滤器裁掉对应列，模板里的 v-if="isVisible('price')" 必须跟着变假，
+    // 否则会出现「表头有列、表体没有 colgroup 宽度」的错位）。
+    if (!configs.has(key)) return false
     return visibility.value[key] !== false
   }
 

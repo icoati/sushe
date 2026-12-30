@@ -365,6 +365,7 @@ import { getUnsettledBillCount } from '../api/rental'
 import { getPortalStatus } from '../api/tenant'
 import { getMyAdminPerms, type MyAdminPerms } from '../api/user'
 import { permScore } from '../utils/perm'
+import { moduleEnabled, BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 import { landingRouteName } from '../router'
 import { useSupportStore } from '../stores/support'
 import { useBusinessConfigStore } from '../stores/businessConfig'
@@ -506,10 +507,16 @@ const mobileNav = [
 // 没有任何模块勾选的用户就只剩个人入口，路由守卫兜底防直敲 URL。
 // 注意口径必须与守卫一致（都用 ledgerStore）：用跨台账并集会让菜单亮着而页面
 // 进不去，点击像「没反应」。
+// 模块级开关：抄表/账单/收款关闭时，即使台账权限里有这些模块也不显示（见 utils/features.ts）
+// 「统计分析 / 统计报表」的内容是收入趋势与收缴率，全部来自账单数据；账单模块关闭时一并隐藏入口
+// （不关 analytics 模块本身——总览页的权限挂在它上面）。
+const REVENUE_PAGES = new Set(['/admin/analytics', '/admin/reports'])
 const visibleMainNav = computed(() =>
-  mainNav.filter((i) => !i.module || ledgerStore.canView(i.module as ModuleKey)))
+  mainNav.filter((i) => (!i.module || ledgerStore.canView(i.module as ModuleKey))
+    && moduleEnabled(i.module)
+    && (!billingEnabled ? !REVENUE_PAGES.has(i.to) : true)))
 const visibleMobileNav = computed(() =>
-  mobileNav.filter((i) => ledgerStore.canView(i.module as ModuleKey)))
+  mobileNav.filter((i) => ledgerStore.canView(i.module as ModuleKey) && moduleEnabled(i.module)))
 
 // 当前台账一个业务模块都没勾：侧栏只剩个人入口，明说一句去哪儿切，
 // 别让用户以为应用坏了（典型场景：刚被邀请进共同台账、权限还没勾）。

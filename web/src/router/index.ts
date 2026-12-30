@@ -3,6 +3,45 @@ import { useAuthStore } from '../stores/auth'
 import { useLedgerStore } from '../stores/ledger'
 import type { ModuleKey } from '../api/rental'
 import { getMyAdminPerms, type MyAdminPerms } from '../api/user'
+import { moduleEnabled, BILLING_MODULES_ENABLED } from '../utils/features'
+
+// 后台（/admin）下的全部子路由。2026-12-30 起按功能开关过滤：
+// 抄表 / 账单 / 收款三个模块关闭时，对应路由不注册。
+const adminChildren = [
+  { path: '', name: 'Home', component: () => import('../views/DashboardView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
+  { path: 'rooms', name: 'RentalRooms', component: () => import('../views/RoomsView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
+  // 租赁合同（2026-12-29 宿舍改造）：房间之上的「房源批次」层，
+  // 一份合同可含多间房；与房源同属「房源」模块权限。
+  { path: 'leases', name: 'RentalLeases', component: () => import('../views/LeasesView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
+  { path: 'tenants', name: 'RentalTenants', component: () => import('../views/TenantsView.vue'), meta: { requiresAccess: true, module: 'tenants' } },
+  // 租户详情统计（2026-12-25）：资料 + 入住天数 + 每月账单/水电/交租记录。
+  { path: 'tenants/:id', name: 'RentalTenantDetail', component: () => import('../views/TenantDetailView.vue'), meta: { requiresAccess: true, module: 'tenants' } },
+  { path: 'bills', name: 'RentalBills', component: () => import('../views/BillsView.vue'), meta: { requiresAccess: true, module: 'bills' } },
+  // 账单模板（2026-12-26 粉丝需求）：自定义账单排版套用账单数据；列表与编辑器共用账单模块权限。
+  { path: 'bill-templates', name: 'BillTemplates', component: () => import('../views/BillTemplatesView.vue'), meta: { requiresAccess: true, module: 'bills' } },
+  { path: 'bill-templates/:id', name: 'BillTemplateEditor', component: () => import('../views/BillTemplateEditorView.vue'), meta: { requiresAccess: true, module: 'bills' } },
+  // 批量导入独立页面（2026-12-14 用户反馈弹窗显示不全）：三种导入共用一个视图，
+  // kind 与权限模块走 meta，与对应列表页门禁同口径。
+  { path: 'import/tenants', name: 'ImportTenants', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'tenants', importKind: 'tenants' } },
+  { path: 'import/rooms', name: 'ImportRooms', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'rooms', importKind: 'rooms' } },
+  { path: 'import/bills', name: 'ImportBills', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'bills', importKind: 'bills' } },
+  { path: 'meters', name: 'RentalMeters', component: () => import('../views/MeterRecordsView.vue'), meta: { requiresAccess: true, module: 'meters' } },
+  { path: 'meters/custom', name: 'RentalCustomMeters', component: () => import('../views/CustomMetersView.vue'), meta: { requiresAccess: true, module: 'meters' } },
+  { path: 'payments', name: 'RentalPayments', component: () => import('../views/PaymentsView.vue'), meta: { requiresAccess: true, module: 'payments' } },
+  { path: 'analytics', name: 'RentalAnalytics', component: () => import('../views/AnalyticsView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
+  { path: 'reports', name: 'RentalReport', component: () => import('../views/ReportView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
+  { path: 'profile', name: 'Profile', component: () => import('../views/ProfileView.vue') },
+  { path: 'settings', name: 'Settings', component: () => import('../views/SettingsView.vue') },
+  { path: 'users', name: 'AdminUsers', component: () => import('../views/AdminUsersView.vue'), meta: { requiresAdmin: true, adminPerm: 'users' } },
+  { path: 'configs', name: 'AdminConfigs', component: () => import('../views/AdminConfigView.vue'), meta: { requiresAdmin: true, adminPerm: 'configs' } },
+  { path: 'business-configs', name: 'AdminBusinessConfigs', component: () => import('../views/AdminBusinessConfigView.vue'), meta: { requiresAdmin: true, adminPerm: 'configs' } },
+  { path: 'backups', name: 'AdminBackups', component: () => import('../views/AdminBackupView.vue'), meta: { requiresAdmin: true, adminPerm: 'backup' } },
+  { path: 'audit', name: 'AdminAudit', component: () => import('../views/AdminAuditView.vue'), meta: { requiresAdmin: true, adminPerm: 'audit' } },
+]
+
+// 「统计分析 / 统计报表」的内容来自账单数据（收入趋势、收缴率），
+// 账单模块关闭时一并收起这两个页面（总览页挂在 analytics 模块上，不能关模块本身）。
+const REVENUE_PAGE_NAMES = new Set(['RentalAnalytics', 'RentalReport'])
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -80,12 +119,13 @@ const router = createRouter({
       path: '/portal',
       component: () => import('../layouts/TenantLayout.vue'),
       meta: { requiresAuth: true, role: 'tenant' },
+      // 2026-12-30 公司宿舍裁剪：抄表/账单/收款关闭时，门户的「我的账单」「缴费记录」也不注册
       children: [
         { path: '', name: 'PortalHome', component: () => import('../views/portal/PortalHomeView.vue') },
-        { path: 'bills', name: 'PortalBills', component: () => import('../views/portal/PortalBillsView.vue') },
-        { path: 'payments', name: 'PortalPayments', component: () => import('../views/portal/PortalPaymentsView.vue') },
+        { path: 'bills', name: 'PortalBills', component: () => import('../views/portal/PortalBillsView.vue'), meta: { module: 'bills' } },
+        { path: 'payments', name: 'PortalPayments', component: () => import('../views/portal/PortalPaymentsView.vue'), meta: { module: 'payments' } },
         { path: 'contracts', name: 'PortalContracts', component: () => import('../views/portal/PortalContractsView.vue') },
-      ]
+      ].filter((r) => moduleEnabled((r.meta as { module?: ModuleKey } | undefined)?.module))
     },
     {
       // 后台路由统一前缀为 /admin，需要登录。业务页面还要业务权限
@@ -94,41 +134,22 @@ const router = createRouter({
       path: '/admin',
       component: () => import('../layouts/MainLayout.vue'),
       meta: { requiresAuth: true, requiresLandlord: true },
-      children: [
-        { path: '', name: 'Home', component: () => import('../views/DashboardView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
-        { path: 'rooms', name: 'RentalRooms', component: () => import('../views/RoomsView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
-        // 租赁合同（2026-12-29 宿舍改造）：房间之上的「房源批次」层，
-        // 一份合同可含多间房；与房源同属「房源」模块权限。
-        { path: 'leases', name: 'RentalLeases', component: () => import('../views/LeasesView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
-        { path: 'tenants', name: 'RentalTenants', component: () => import('../views/TenantsView.vue'), meta: { requiresAccess: true, module: 'tenants' } },
-        // 租户详情统计（2026-12-25）：资料 + 入住天数 + 每月账单/水电/交租记录。
-        { path: 'tenants/:id', name: 'RentalTenantDetail', component: () => import('../views/TenantDetailView.vue'), meta: { requiresAccess: true, module: 'tenants' } },
-        { path: 'bills', name: 'RentalBills', component: () => import('../views/BillsView.vue'), meta: { requiresAccess: true, module: 'bills' } },
-        // 账单模板（2026-12-26 粉丝需求）：自定义账单排版套用账单数据；列表与编辑器共用账单模块权限。
-        { path: 'bill-templates', name: 'BillTemplates', component: () => import('../views/BillTemplatesView.vue'), meta: { requiresAccess: true, module: 'bills' } },
-        { path: 'bill-templates/:id', name: 'BillTemplateEditor', component: () => import('../views/BillTemplateEditorView.vue'), meta: { requiresAccess: true, module: 'bills' } },
-        // 批量导入独立页面（2026-12-14 用户反馈弹窗显示不全）：三种导入共用一个视图，
-        // kind 与权限模块走 meta，与对应列表页门禁同口径。
-        { path: 'import/tenants', name: 'ImportTenants', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'tenants', importKind: 'tenants' } },
-        { path: 'import/rooms', name: 'ImportRooms', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'rooms', importKind: 'rooms' } },
-        { path: 'import/bills', name: 'ImportBills', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'bills', importKind: 'bills' } },
-        { path: 'meters', name: 'RentalMeters', component: () => import('../views/MeterRecordsView.vue'), meta: { requiresAccess: true, module: 'meters' } },
-        { path: 'meters/custom', name: 'RentalCustomMeters', component: () => import('../views/CustomMetersView.vue'), meta: { requiresAccess: true, module: 'meters' } },
-        { path: 'payments', name: 'RentalPayments', component: () => import('../views/PaymentsView.vue'), meta: { requiresAccess: true, module: 'payments' } },
-        { path: 'analytics', name: 'RentalAnalytics', component: () => import('../views/AnalyticsView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
-        { path: 'reports', name: 'RentalReport', component: () => import('../views/ReportView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
-        { path: 'profile', name: 'Profile', component: () => import('../views/ProfileView.vue') },
-        { path: 'settings', name: 'Settings', component: () => import('../views/SettingsView.vue') },
-        { path: 'users', name: 'AdminUsers', component: () => import('../views/AdminUsersView.vue'), meta: { requiresAdmin: true, adminPerm: 'users' } },
-        { path: 'configs', name: 'AdminConfigs', component: () => import('../views/AdminConfigView.vue'), meta: { requiresAdmin: true, adminPerm: 'configs' } },
-        { path: 'business-configs', name: 'AdminBusinessConfigs', component: () => import('../views/AdminBusinessConfigView.vue'), meta: { requiresAdmin: true, adminPerm: 'configs' } },
-        { path: 'backups', name: 'AdminBackups', component: () => import('../views/AdminBackupView.vue'), meta: { requiresAdmin: true, adminPerm: 'backup' } },
-        { path: 'audit', name: 'AdminAudit', component: () => import('../views/AdminAuditView.vue'), meta: { requiresAdmin: true, adminPerm: 'audit' } },
-      ]
+      // 2026-12-30 公司宿舍裁剪：抄表 / 账单 / 收款三个模块整体关闭时，
+      // 对应路由不注册（见 utils/features.ts 的 DISABLED_MODULES）。
+      children: adminChildren.filter((r) =>
+        moduleEnabled((r.meta as { module?: ModuleKey } | undefined)?.module)
+        && (BILLING_MODULES_ENABLED || !REVENUE_PAGE_NAMES.has(r.name as string))),
     },
     {
       // 后期 / 用于免登录的门户或前端页面，当前先重定向到后台首页。
       path: '/',
+      redirect: '/admin',
+      meta: { requiresAuth: false }
+    },
+    {
+      // 2026-12-30：被裁掉的模块（抄表/账单/收款/统计）路由不再注册，旧链接或手输 URL
+      // 会匹配不到任何路由而白屏。统一兜底重定向回 /admin，由守卫按权限落位。
+      path: '/:pathMatch(.*)*',
       redirect: '/admin',
       meta: { requiresAuth: false }
     }
@@ -144,20 +165,22 @@ const router = createRouter({
 // 「列表页显示空数据、菜单却是亮的」，两边必须同口径。
 // 侧栏菜单与页面内按钮也读同一个 store（MainLayout / 各 View），
 // 所以「菜单亮着就点得动」。
-const editRouteOrder: [ModuleKey, string][] = [
+// 模块关闭（抄表/账单/收款）时这些路由根本没注册，回落规则里也要剔除，
+// 否则会跳到一个不存在的路由名（router 解析失败 → 白屏）。
+const editRouteOrder: [ModuleKey, string][] = ([
   ['meters', 'RentalMeters'],
   ['bills', 'RentalBills'],
   ['rooms', 'RentalRooms'],
   ['tenants', 'RentalTenants'],
   ['payments', 'RentalPayments'],
-]
-const viewRouteOrder: [ModuleKey, string][] = [
+] as [ModuleKey, string][]).filter(([mod]) => moduleEnabled(mod))
+const viewRouteOrder: [ModuleKey, string][] = ([
   ['rooms', 'RentalRooms'],
   ['tenants', 'RentalTenants'],
   ['meters', 'RentalMeters'],
   ['bills', 'RentalBills'],
   ['payments', 'RentalPayments'],
-]
+] as [ModuleKey, string][]).filter(([mod]) => moduleEnabled(mod))
 
 interface ModuleGate {
   canView: (m: ModuleKey) => boolean

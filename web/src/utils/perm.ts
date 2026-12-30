@@ -10,6 +10,7 @@
 // 这类问题反复出现，故统一为一套；词表放在这里，避免 org store 与旧 store
 // 互相 import 形成循环。
 import type { ModuleKey, ModulePerm, ModulePerms } from '../api/rental'
+import { moduleEnabled } from './features'
 
 /** 档位排序：数字越大权限越高；缺省（未勾选）为 0。 */
 export const PERM_RANK: Record<ModulePerm, number> = { view: 1, edit: 2, full: 3 }
@@ -24,8 +25,15 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   analytics: '统计分析',
 }
 
-/** 模块稳定顺序（与后端 moduleKeys 一致）。 */
-export const ALL_MODULES: ModuleKey[] = ['rooms', 'tenants', 'meters', 'bills', 'payments', 'analytics']
+/**
+ * 模块稳定顺序（与后端 moduleKeys 一致）。
+ *
+ * 2026-12-30 公司宿舍裁剪：抄表/账单/收款三个模块关闭时从这里剔除——成员权限
+ * 设置面板按这份清单渲染勾选项，剔除后授权界面也就不会出现这三个模块。
+ * 后端 moduleKeys 不变（后端仍认这些权限）。
+ */
+export const ALL_MODULES: ModuleKey[] = (['rooms', 'tenants', 'meters', 'bills', 'payments', 'analytics'] as ModuleKey[])
+  .filter((m) => moduleEnabled(m))
 
 /** 全部模块完全权限（管理员恒用这一份）。 */
 export const FULL_PERMS: ModulePerms = Object.fromEntries(
@@ -38,7 +46,11 @@ export const FULL_PERMS: ModulePerms = Object.fromEntries(
  */
 export function permScore(perms: ModulePerms | undefined | null): number {
   let score = 0
-  for (const tier of Object.values(perms ?? {})) score += PERM_RANK[tier] ?? 0
+  // 只算启用中的模块：抄表/账单/收款被裁掉后，光有这三个模块权限等于「没有可用权限」
+  for (const [mod, tier] of Object.entries(perms ?? {})) {
+    if (!moduleEnabled(mod)) continue
+    score += PERM_RANK[tier as ModulePerm] ?? 0
+  }
   return score
 }
 
@@ -48,7 +60,8 @@ export function permScore(perms: ModulePerms | undefined | null): number {
  */
 export function levelLabelOf(perms: ModulePerms | undefined | null): string {
   const p = perms ?? {}
-  const entries = Object.entries(p) as [ModuleKey, ModulePerm][]
+  // 只看启用中的模块（ALL_MODULES 已按开关过滤）
+  const entries = (Object.entries(p) as [ModuleKey, ModulePerm][]).filter(([m]) => moduleEnabled(m))
   if (entries.length === 0) return '无权限'
   const isPreset = (tier: ModulePerm) => ALL_MODULES.every((m) => p[m] === tier)
   if (isPreset('full')) return '完全'

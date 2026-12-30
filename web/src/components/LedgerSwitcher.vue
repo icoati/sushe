@@ -154,7 +154,7 @@
             </span>
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-semibold text-foreground">新建共同台账</span>
-              <span class="block text-[11px] text-muted-foreground">邀请家人或同事一起管房源与账单</span>
+              <span class="block text-[11px] text-muted-foreground">邀请同事一起管宿舍房源与住宿员工</span>
             </span>
           </button>
         </div>
@@ -168,7 +168,7 @@
   <ConfirmDialog
     v-model="convertOpen"
     title="转为共同台账"
-    message="转换后「我的台账」里的房源、租户、账单原地保留，你仍是管理者，可以邀请他人一起管理。建议先在「备份管理」做一次全盘备份；转换后如需退回个人台账，要先把成员移除。"
+    message="转换后「我的台账」里的房源、住宿员工、床位原地保留，你仍是管理者，可以邀请他人一起管理。建议先在「备份管理」做一次全盘备份；转换后如需退回个人台账，要先把成员移除。"
     confirm-text="转为共同台账"
     @confirm="doConvert"
   />

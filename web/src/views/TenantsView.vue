@@ -627,11 +627,11 @@
               <input v-model="form.job_title" class="input-field" placeholder="选填" maxlength="64" />
             </div>
             <div>
-              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">入住日期</label>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">床位入住日</label>
               <DateField v-model="form.check_in_date" type="date" />
             </div>
             <div>
-              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">退宿日期</label>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">退宿日</label>
               <DateField v-model="form.check_out_date" type="date" />
             </div>
             <div>
@@ -647,8 +647,9 @@
             </div>
           </div>
         </div>
-        <!-- 计费与缴费：每个租户可以不一样，未设置时跟随偏好设置里的全局默认 -->
-        <div class="rounded-xl border border-border p-3.5 space-y-3">
+        <!-- 计费与缴费：每个租户可以不一样，未设置时跟随偏好设置里的全局默认。
+             2026-12-30 公司宿舍裁剪：抄表/账单/收款模块关闭时整块隐藏（见 utils/features.ts）。 -->
+        <div v-if="billingEnabled" class="rounded-xl border border-border p-3.5 space-y-3">
           <div>
             <p class="text-xs font-semibold text-muted-foreground">计费与缴费（按租户设置，留空跟随全局默认）</p>
             <p class="text-[11px] text-muted-foreground mt-1">当前全局默认：{{ globalBillingText(billingDefaults) }}</p>
@@ -772,10 +773,12 @@
             缴费周期决定固定费（租金/卫生费/管理费）多久收一次；默认水/电/燃气仍按月抄表出账，勾上下面「整单按缴费周期出账」后水电也按周期一次收。缴费日留空或 0 表示不提醒，1-31 号按日提醒（当月没有这一天按月末算）。
           </p>
         </div>
-        <TenantBillingOverridesCard v-model="form" :room="formRoom" :billing-defaults="billingDefaults" />
-        <TenantFeeItemsEditor v-if="editing" :tenant-id="editing.id" :can-edit="ledgerStore.canEdit('tenants')" />
-        <TenantReceiptSettingsCard v-if="editing" :tenant-id="editing.id" />
-        <p v-else class="text-[11px] text-muted-foreground">保存租户后，可继续配置本租户特殊费用和收据显示偏好。</p>
+        <template v-if="billingEnabled">
+          <TenantBillingOverridesCard v-model="form" :room="formRoom" :billing-defaults="billingDefaults" />
+          <TenantFeeItemsEditor v-if="editing" :tenant-id="editing.id" :can-edit="ledgerStore.canEdit('tenants')" />
+          <TenantReceiptSettingsCard v-if="editing" :tenant-id="editing.id" />
+          <p v-else class="text-[11px] text-muted-foreground">保存租户后，可继续配置本租户特殊费用和收据显示偏好。</p>
+        </template>
         <!-- 手机端两列换行排布，桌面端一行三列 -->
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
@@ -828,7 +831,7 @@
         <!-- 入住表底数（Gitee issue IKW41H 需求 7）：「入住登记的时候，顺便记录水电
              煤气各类项目的起始读数」。填了就在该租户的首期账单里当作「上月读数」，
              换租客时不必再从上一任的最后读数硬接；留 0 = 没抄，按房源底数或上期账单走。 -->
-        <div class="rounded-xl border border-border p-3">
+        <div v-if="billingEnabled" class="rounded-xl border border-border p-3">
           <p class="text-xs font-semibold text-muted-foreground">入住表底数（选填）</p>
           <div class="grid grid-cols-3 gap-2 mt-2">
             <div>
@@ -858,7 +861,7 @@
         <!-- 首期账单（2026-11-18 粉丝需求）：勾上后登记成功即有一张「房租+押金」待缴单，
              账期取入住日期所在月（没填按当月），同房同期已有账单会自动跳过不会重复收。
              账单是账单模块的写操作：没有账单权限的成员看不到这个勾选（服务端同样把关）。 -->
-        <label v-if="!editing && ledgerStore.canEdit('bills')" class="flex items-start gap-2.5 rounded-xl border border-border p-3 cursor-pointer">
+        <label v-if="billingEnabled && !editing && ledgerStore.canEdit('bills')" class="flex items-start gap-2.5 rounded-xl border border-border p-3 cursor-pointer">
           <input v-model="createFirstBill" type="checkbox" class="mt-0.5 w-4 h-4 accent-indigo-500 shrink-0" />
           <span class="min-w-0">
             <span class="text-sm font-medium text-foreground block">同时生成首期账单（房租＋押金）</span>
@@ -1280,6 +1283,7 @@ import TenantTransferModal from '../components/TenantTransferModal.vue'
 import CheckinReceiptsModal from '../components/CheckinReceiptsModal.vue'
 import FirstBillGenerateModal from '../components/FirstBillGenerateModal.vue'
 import { getChangeRequestPendingCount } from '../api/tenant'
+import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 import { getBeds, type BedRow } from '../api/dorm'
 import { toast } from '../utils/toast'
 import { useResizableColumns } from '../composables/useResizableColumns'
@@ -1318,6 +1322,12 @@ const pageSize = 20
 const loading = ref(false)
 const sortKey = ref('')
 const sortOrder = ref<SortOrder>('asc')
+// 抄表/账单/收款模块关闭时，这 13 个与计费、抄表相关的列不再显示。
+const BILLING_COLUMN_KEYS = new Set([
+  'water_mode', 'water_price', 'water_monthly_fee', 'pay_cycle', 'pay_day',
+  'remind_days', 'billing_anchor_day', 'cycle_billing', 'excluded_fees', 'billing',
+  'init_water', 'init_elec', 'init_gas',
+])
 const tenantColumns = [
   { key: 'name', label: '姓名', defaultWidth: 110, minWidth: 90 },
   { key: 'active', label: '在租状态', defaultWidth: 90, minWidth: 70 },
@@ -1364,7 +1374,7 @@ const tenantColumns = [
   { key: 'created_at', label: '创建时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'updated_at', label: '更新时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'operation', label: '操作', defaultWidth: 260, minWidth: 180, hideable: false },
-]
+].filter((c) => billingEnabled || !BILLING_COLUMN_KEYS.has(c.key))
 const { widths, startResize, resizeKeydown, resetColumn, resetWidths, tableStyle, isVisible, toggleColumn, resetColumns, stickyAction, toggleStickyAction, tableRef } = useResizableColumns('tenants', tenantColumns, { defaultStickyAction: true, actionColumnKey: 'operation' })
 const visibleTenantColumns = computed(() => tenantColumns.filter((column) => isVisible(column.key)))
 const visibleTenantColumnKeys = computed(() => visibleTenantColumns.value.map((column) => column.key))

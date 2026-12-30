@@ -492,16 +492,16 @@
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">月租金（元）</label>
             <input v-model.number="form.default_rent" type="number" :step="amountInputStep()" min="0" class="input-field" />
           </div>
-          <div>
+          <div v-if="billingEnabled">
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">卫生费（元/月）</label>
             <input v-model.number="form.default_sanitation_fee" type="number" :step="amountInputStep()" min="0" class="input-field" />
           </div>
-          <div>
+          <div v-if="billingEnabled">
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">管理费／物业费（元/月）</label>
             <input v-model.number="form.default_management_fee" type="number" :step="amountInputStep()" min="0" class="input-field" />
           </div>
         </div>
-        <div class="rounded-xl border border-border p-3.5 space-y-3">
+        <div v-if="billingEnabled" class="rounded-xl border border-border p-3.5 space-y-3">
           <p class="text-xs font-semibold text-muted-foreground">单价覆盖（留空或 0 表示使用偏好设置中的全局默认价）</p>
           <!-- 关掉的表种不出现（2026-10-30 粉丝反馈「用不到的功能能不能关掉」） -->
           <div class="grid grid-cols-2 gap-3">
@@ -543,7 +543,7 @@
             当前全局默认：{{ globalBillingText(billingDefaults) }}
           </p>
         </div>
-        <div class="rounded-xl border border-border p-3.5 space-y-3">
+        <div v-if="billingEnabled" class="rounded-xl border border-border p-3.5 space-y-3">
           <p class="text-xs font-semibold text-muted-foreground">抄表底数（首次开账前的表读数）</p>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div v-if="waterEnabled">
@@ -575,8 +575,10 @@
           <label class="text-xs font-semibold text-muted-foreground block mb-1.5">备注</label>
           <input v-model="form.notes" class="input-field" placeholder="选填" />
         </div>
-        <RoomReceiptSettingsCard v-if="editing" :key="editing.id" :room-id="editing.id" />
-        <p v-else class="text-[11px] text-muted-foreground">保存房源后，可继续配置本房源收据显示偏好。</p>
+        <template v-if="billingEnabled">
+          <RoomReceiptSettingsCard v-if="editing" :key="editing.id" :room-id="editing.id" />
+          <p v-else class="text-[11px] text-muted-foreground">保存房源后，可继续配置本房源收据显示偏好。</p>
+        </template>
         <p v-if="formError" class="text-sm text-destructive">{{ formError }}</p>
         <div class="flex gap-3 pt-1">
           <button type="button" class="btn-ghost flex-1" @click="showModal = false">取消</button>
@@ -765,6 +767,7 @@ import {
   type HouseType, type Room, type RoomApplyLink, type RoomView, type SortOrder,
 } from '../api/rental'
 import { getLeases, DORM_GENDERS, type LeaseRow } from '../api/dorm'
+import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 
 const route = useRoute()
 const router = useRouter()
@@ -782,6 +785,8 @@ const pageSize = 20
 const loading = ref(false)
 const sortKey = ref('')
 const sortOrder = ref<SortOrder>('asc')
+// 抄表/账单/收款关闭时，这 5 个计费相关列不再渲染（模板里的 isVisible 也会跟着变假）
+const BILLING_COLUMN_KEYS = new Set(['sanitation', 'management', 'price', 'meters', 'billing'])
 const roomColumns = [
   { key: 'location', label: '位置', defaultWidth: 220, minWidth: 150 },
   { key: 'building', label: '楼栋', defaultWidth: 100, minWidth: 80 },
@@ -800,7 +805,7 @@ const roomColumns = [
   { key: 'created_at', label: '创建时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'updated_at', label: '更新时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'operation', label: '操作', defaultWidth: 300, minWidth: 240, hideable: false },
-]
+].filter((c) => billingEnabled || !BILLING_COLUMN_KEYS.has(c.key))
 const { widths, startResize, resizeKeydown, resetColumn, resetWidths, tableStyle, isVisible, toggleColumn, resetColumns, stickyAction, toggleStickyAction, tableRef } = useResizableColumns('rooms', roomColumns, { actionColumnKey: 'operation' })
 const visibleRoomColumns = computed(() => roomColumns.filter((column) => isVisible(column.key)))
 const visibleRoomColumnKeys = computed(() => visibleRoomColumns.value.map((column) => column.key))

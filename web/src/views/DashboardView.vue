@@ -10,8 +10,11 @@
         <h1 class="text-lg sm:text-3xl font-extrabold text-white mt-0.5 sm:mt-2">宿舍管理</h1>
         <p class="hidden sm:block text-white/80 mt-3 max-w-xl">宿舍房源、住宿员工与月度成本一站式管理，床位与人均成本一目了然。</p>
         <div class="flex flex-wrap gap-2 sm:gap-3 mt-2.5 sm:mt-6">
-          <RouterLink to="/admin/bills" class="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-white text-brand-700 text-sm font-semibold hover:bg-white/90 active:scale-[0.98] transition-all">
+          <RouterLink v-if="billingEnabled" to="/admin/bills" class="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-white text-brand-700 text-sm font-semibold hover:bg-white/90 active:scale-[0.98] transition-all">
             去抄表记账
+          </RouterLink>
+          <RouterLink v-else to="/admin/tenants" class="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-white text-brand-700 text-sm font-semibold hover:bg-white/90 active:scale-[0.98] transition-all">
+            登记住宿员工
           </RouterLink>
           <RouterLink to="/admin/rooms" class="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-white/15 text-white text-sm font-semibold backdrop-blur hover:bg-white/25 active:scale-[0.98] transition-all">
             管理房源
@@ -67,8 +70,8 @@
     </div>
 
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-2.5 sm:gap-4">
-      <!-- 本月收缴进度 -->
-      <div class="surface rounded-2xl p-3 sm:p-6 xl:col-span-3">
+      <!-- 本月收缴进度（抄表/账单/收款模块关闭时不显示，见 utils/features.ts） -->
+      <div v-if="billingEnabled" class="surface rounded-2xl p-3 sm:p-6 xl:col-span-3">
         <div class="flex items-center justify-between mb-2.5 sm:mb-5">
           <h3 class="text-sm sm:text-base font-bold text-foreground">
             <RouterLink :to="billsPeriodLink()" class="hover:text-brand-600 dark:hover:text-brand-300" title="查看本月全部账单">
@@ -112,7 +115,7 @@
       </div>
 
       <!-- 房源概况：手机端行高收紧（p-3.5 → px-3 py-2.5，数字 text-lg → text-base） -->
-      <div class="surface rounded-2xl p-3 sm:p-6 xl:col-span-2">
+      <div class="surface rounded-2xl p-3 sm:p-6" :class="billingEnabled ? 'xl:col-span-2' : 'xl:col-span-5'">
         <h3 class="text-sm sm:text-base font-bold text-foreground mb-2.5 sm:mb-5">房源概况</h3>
         <div class="space-y-1.5 sm:space-y-4">
           <RouterLink to="/admin/rooms" class="flex items-center justify-between px-3 py-2 sm:p-3.5 rounded-xl bg-muted hover:ring-1 hover:ring-brand-400/60 transition" title="查看全部房源">
@@ -141,11 +144,11 @@
     </div>
 
     <!-- 到期提醒 + 缴费提醒 + 欠缴名单：不用翻列表就知道该办什么 -->
-    <div class="grid grid-cols-1 xl:grid-cols-3 gap-2.5 sm:gap-4">
+    <div class="grid grid-cols-1 gap-2.5 sm:gap-4" :class="billingEnabled ? 'xl:grid-cols-3' : ''">
       <!-- 缴费提醒（按房间设置的缴费日，窗口内或已逾期）。
            面板自带 p-3.5，列表容器用 -mx-2 抵消、不重复加 p-2（见 mobile-ui 规范），
            每条数据是独立卡片（圆角+边框+底色），条目间距 6px。 -->
-      <div class="surface rounded-2xl p-3 sm:p-6">
+      <div v-if="billingEnabled" class="surface rounded-2xl p-3 sm:p-6">
         <div class="flex items-center justify-between mb-2.5 sm:mb-4">
           <h3 class="text-sm sm:text-base font-bold text-foreground">
             <RouterLink :to="{ path: '/admin/bills', query: { status: 'arrears' } }" class="hover:text-brand-600 dark:hover:text-brand-300" title="查看欠缴账单">缴费提醒</RouterLink>
@@ -216,7 +219,7 @@
       </div>
 
       <!-- 本月欠缴户 -->
-      <div class="surface rounded-2xl p-3 sm:p-6">
+      <div v-if="billingEnabled" class="surface rounded-2xl p-3 sm:p-6">
         <div class="flex items-center justify-between mb-2.5 sm:mb-4">
           <h3 class="text-sm sm:text-base font-bold text-foreground">
             <RouterLink :to="billsPeriodLink({ status: 'arrears' })" class="hover:text-brand-600 dark:hover:text-brand-300" title="查看本月欠缴账单">本月欠缴（{{ periodLabel }}）</RouterLink>
@@ -247,7 +250,7 @@
     </div>
 
     <!-- 最近账单 -->
-    <div class="surface rounded-2xl p-3 sm:p-6">
+    <div v-if="billingEnabled" class="surface rounded-2xl p-3 sm:p-6">
       <div class="flex items-center justify-between mb-2.5 sm:mb-4">
         <h3 class="text-sm sm:text-base font-bold text-foreground">最近账单</h3>
         <RouterLink to="/admin/bills" class="text-sm text-brand-600 dark:text-brand-300 hover:underline">查看全部</RouterLink>
@@ -321,6 +324,7 @@ import { shareLedger } from '../api/ledger'
 import { toast } from '../utils/toast'
 import { currentPeriod, fmtMoney, getStats, isArrears, type PaymentDueItem, type RentalStats } from '../api/rental'
 import { billingIntervalText, coveredPeriodText, cycleLabel } from '../utils/cycle'
+import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -415,7 +419,7 @@ const statCards = computed(() => [
     to: { path: '/admin/tenants', query: { active: '1' } },
     title: '查看在租租户与住户成员',
   },
-  {
+  ...(billingEnabled ? [{
     label: '本月实收',
     value: fmtMoney(stats.value?.month.paid),
     sub: `${stats.value?.month.bill_count ?? 0} 张账单`,
@@ -432,7 +436,7 @@ const statCards = computed(() => [
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
     to: billsPeriodLink({ status: 'arrears' }),
     title: '查看本月欠缴账单',
-  },
+  }] : []),
 ])
 
 const paidPct = computed(() => {

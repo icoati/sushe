@@ -163,6 +163,7 @@ import { useAuthStore } from '../stores/auth'
 import { useLedgerStore } from '../stores/ledger'
 import { useBusinessConfigStore } from '../stores/businessConfig'
 import { getPortalStatus, type PortalStatus } from '../api/tenant'
+import { moduleEnabled } from '../utils/features'
 
 // 租户门户外壳。刻意保持极简：租户只读自己的数据，没有台账、权限与业务录入，
 // 因此不做 MainLayout 那套台账切换器 / 业务导航 / 管理后台分区 / 赞赏横幅。
@@ -189,11 +190,13 @@ const navItems = [
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>',
   },
   {
+    module: 'bills',
     name: 'PortalBills',
     label: '我的账单',
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3"/></svg>',
   },
   {
+    module: 'payments',
     name: 'PortalPayments',
     label: '缴费记录',
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>',
@@ -203,7 +206,7 @@ const navItems = [
     label: '我的合同',
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
   },
-]
+].filter((item) => moduleEnabled((item as { module?: string }).module))
 
 function isActive(name: string): boolean {
   return route.name === name

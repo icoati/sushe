@@ -17,6 +17,7 @@ import type { ModuleKey, ModulePerm, ModulePerms } from '../api/rental'
 import { useAuthStore } from './auth'
 import { SK } from '../utils/storage-keys'
 import { PERM_RANK, levelLabelOf } from '../utils/perm'
+import { moduleEnabled } from '../utils/features'
 
 /** 从 localStorage 读上次选择的台账；读不到或不可解析时返回空串。 */
 function readStored(): string {
@@ -82,12 +83,16 @@ export const useLedgerStore = defineStore('ledger', () => {
 
   // ---- 权限判定（前端唯一口径：当前台账） ----
 
-  /** tier(m)：当前台账里该模块的档位；none = 未勾选。 */
+  /** tier(m)：当前台账里该模块的档位；none = 未勾选。
+   *  2026-12-30 公司宿舍裁剪：模块开关关闭时一律视为无权限（见 utils/features.ts），
+   *  这样页面里所有 canView('bills') / canEdit('meters') 之类的判断都会自动变假。 */
   function tier(m: ModuleKey): ModulePerm | 'none' {
+    if (!moduleEnabled(m)) return 'none'
     return currentPerms.value[m] ?? 'none'
   }
 
   function atLeast(m: ModuleKey, p: ModulePerm): boolean {
+    if (!moduleEnabled(m)) return false
     const cur = currentPerms.value[m]
     return (PERM_RANK[cur ?? ('none' as ModulePerm)] ?? 0) >= PERM_RANK[p]
   }

@@ -50,15 +50,16 @@
         :items="items"
         @save="handleSave"
       />
-      <ReceiptFieldsCard v-if="authStore.isLandlord" class="mt-4" />
+      <ReceiptFieldsCard v-if="authStore.isLandlord && billingEnabled" class="mt-4" />
     </template>
 
     <!-- 收费项目（共享业务数据）：无业务权限的用户不展示；
          租房设置（水价电价等）已升级为系统级，管理员到「系统配置」页维护 -->
     <FeeItemsCard v-if="ledgerStore.canView('bills')" class="mt-4" />
 
-    <!-- 缴费提醒通知：钉钉 / 邮箱 / 短信 / QQ 机器人渠道绑定与测试 -->
-    <NotifyChannelsCard v-if="ledgerStore.canRead" class="mt-4" />
+    <!-- 缴费提醒通知：钉钉 / 邮箱 / 短信 / QQ 机器人渠道绑定与测试
+         2026-12-30 公司宿舍裁剪：抄表/账单/收款关闭时，缴费提醒一起隐藏 -->
+    <NotifyChannelsCard v-if="ledgerStore.canRead && billingEnabled" class="mt-4" />
 
     <!-- 帮助与反馈：项目地址只对超级管理员显示（2026-12-22 用户要求） -->
     <section v-if="authStore.isSuperAdmin" class="surface rounded-2xl p-3.5 sm:p-6 mt-4">
@@ -110,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import ConfigGroupList from '../components/ConfigGroupList.vue'

@@ -16,7 +16,7 @@
         <!-- 字段区独立滚动：手机端 11 个设置项一屏放不下，但不能把操作按钮顶出屏幕
              （2026-10-10 手机端实测：原来是整个面板滚动，保存按钮被顶到 1600px 处）。 -->
         <div class="space-y-3 overflow-y-auto -mr-1 pr-1 max-h-[46dvh] sm:max-h-[52dvh]">
-        <div class="rounded-2xl bg-muted/60 px-4 py-3 text-xs leading-5 text-muted-foreground">
+        <div v-if="billingEnabled" class="rounded-2xl bg-muted/60 px-4 py-3 text-xs leading-5 text-muted-foreground">
           水价、电价、气价、缴费周期这些计费口径<strong class="text-foreground">按台账各自一套</strong>：本台账没设置的项跟随系统级默认值。
           {{ isOwner ? '改完点「保存设置」即可。' : '只有台账管理者能修改，你可以看到当前生效值。' }}
         </div>
@@ -49,7 +49,7 @@
 
         </div>
 
-        <div v-if="isOwner" class="flex items-center gap-3 pt-3 border-t border-border">
+        <div v-if="isOwner && SETTING_GROUPS.length" class="flex items-center gap-3 pt-3 border-t border-border">
           <button type="button" class="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-brand-500 text-white hover:bg-brand-600 transition-colors disabled:opacity-60" :disabled="saving" @click="saveSettings">
             {{ saving ? '保存中…' : '保存设置' }}
           </button>
@@ -142,6 +142,7 @@ import {
   type LedgerSettingsPayload, type LedgerView,
 } from '../api/ledger'
 import { toast } from '../utils/toast'
+import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
 import { cycleMonths, payCycleOptions } from '../utils/cycle'
 
 interface SettingOption { value: string; label: string }
@@ -156,8 +157,9 @@ interface SettingDef {
 }
 interface SettingGroup { title: string; items: SettingDef[] }
 
-/** 与后端 registerConfigs 登记的键、中文标签一一对应，按用途分组。 */
-const SETTING_GROUPS: SettingGroup[] = [
+/** 与后端 registerConfigs 登记的键、中文标签一一对应，按用途分组。
+ *  2026-12-30 公司宿舍裁剪：这几组全是抄表/计费/缴费/单据口径，账单模块关闭时整组不显示。 */
+const SETTING_GROUPS: SettingGroup[] = billingEnabled ? [
   {
     // 表种开关放第一组：它决定下面「计费单价」里哪些项还有意义
     // （关掉电表后电价填了也用不上），先开关后单价符合使用顺序。
@@ -244,7 +246,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       { key: 'rental_receipt_note', label: '单据底部备注', type: 'string', hint: '打印收费单据时显示在底部的提示文字。', maxlength: 200, placeholder: '例如：请于每月 5 日前缴纳' },
     ],
   },
-]
+] : []
 
 const props = defineProps<{
   modelValue: boolean
