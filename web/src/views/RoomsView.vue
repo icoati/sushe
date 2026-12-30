@@ -187,13 +187,17 @@
                 <SelectionCheckbox :label="`选择 ${r.room_no} 房源`" :checked="isSelected(r.id)" @change="toggle(r.id)" />
               </td>
               <td v-if="isVisible('location')" class="py-3 px-4">
-                <div class="font-semibold text-foreground break-words" :title="r.room_no">
-                  {{ r.room_no }}
-                  <span v-if="r.photo_count" class="text-[11px] font-normal text-muted-foreground">📷 {{ r.photo_count }}</span>
-                  <span class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] font-normal bg-muted text-muted-foreground">{{ houseTypeLabel(houseTypeOf(r)) }}</span>
-                  <span v-if="r.archived" class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] bg-amber-500/15 text-amber-600 dark:text-amber-300">已归档</span>
+                <!-- 2026-12-30 用户要求：项目名称醒目放上面，宿舍编号（房号）放下面 -->
+                <div class="font-semibold text-foreground break-words" :title="locationTitle(r)">
+                  {{ locationHead(r) }}
+                  <span v-if="r.archived" class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] font-normal bg-amber-500/15 text-amber-600 dark:text-amber-300">已归档</span>
                 </div>
-                <div class="text-xs text-muted-foreground break-words" :title="locationText(r)">{{ locationText(r) }}</div>
+                <div class="text-xs text-muted-foreground break-words mt-0.5" :title="locationTitle(r)">
+                  <span class="font-medium text-foreground">{{ r.room_no }}</span>
+                  <span v-if="r.photo_count" class="ml-1.5 text-[11px] font-normal">📷 {{ r.photo_count }}</span>
+                  <span class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] font-normal bg-muted text-muted-foreground">{{ houseTypeLabel(houseTypeOf(r)) }}</span>
+                  <span v-if="locationSub(r)" class="ml-1.5">{{ locationSub(r) }}</span>
+                </div>
                 <div v-if="r.tags?.length || roomReferralText(r) || r.landlord_name" class="flex flex-wrap gap-1 mt-1">
                   <span v-for="t in r.tags" :key="t" class="badge !px-1.5 !py-0.5 text-[11px] bg-brand-500/10 text-brand-600 dark:text-brand-300">{{ t }}</span>
                   <span v-if="roomReferralText(r)" class="badge !px-1.5 !py-0.5 text-[11px] bg-amber-500/10 text-amber-600 dark:text-amber-300">{{ roomReferralText(r) }}</span>
@@ -264,11 +268,17 @@
             <div class="min-w-0 flex-1">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <span class="text-sm font-semibold text-foreground break-all" :title="r.room_no">{{ r.room_no }}</span>
-              <span v-if="r.photo_count" class="text-[11px] text-muted-foreground ml-1.5">📷 {{ r.photo_count }}</span>
-              <span class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] bg-muted text-muted-foreground">{{ houseTypeLabel(houseTypeOf(r)) }}</span>
-              <span v-if="r.archived" class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] bg-amber-500/15 text-amber-600 dark:text-amber-300">已归档</span>
-              <span class="text-[11px] text-muted-foreground ml-1.5 break-words">{{ locationText(r) }}</span>
+              <!-- 2026-12-30 用户要求：项目名称醒目放上面，宿舍编号放下面 -->
+              <div class="text-sm font-semibold text-foreground break-words" :title="locationTitle(r)">
+                {{ locationHead(r) }}
+                <span v-if="r.archived" class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] font-normal bg-amber-500/15 text-amber-600 dark:text-amber-300">已归档</span>
+              </div>
+              <div class="text-xs text-muted-foreground break-words">
+                <span class="font-medium text-foreground">{{ r.room_no }}</span>
+                <span v-if="r.photo_count" class="text-[11px] ml-1.5">📷 {{ r.photo_count }}</span>
+                <span class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] font-normal bg-muted text-muted-foreground">{{ houseTypeLabel(houseTypeOf(r)) }}</span>
+                <span v-if="locationSub(r)" class="text-[11px] ml-1.5">{{ locationSub(r) }}</span>
+              </div>
               <div v-if="r.building || r.unit || r.floor" class="text-[11px] text-muted-foreground">
                 楼栋 {{ r.building || '—' }} · 单元 {{ r.unit || '—' }} · 楼层 {{ r.floor || '—' }}
               </div>
@@ -1251,6 +1261,29 @@ function locationText(r: RoomView): string {
   const parts = [r.community, r.building, r.unit, r.floor ? r.floor + '层' : '']
   const text = parts.filter(Boolean).join(' ')
   return text || '—'
+}
+
+// 位置列主标题（2026-12-30 用户要求：项目名称醒目放上面，宿舍编号放下面）：
+// 填了「项目名称」就用项目名作主标题；没填的沿用「小区 楼栋 单元 N层」。
+function locationHead(r: RoomView): string {
+  if (r.project) return r.project
+  return locationText(r)
+}
+
+// 位置列副行补充：项目名已作主标题时，只补充与项目不同的位置细节（小区/楼栋/单元/楼层）；
+// 没填项目时主标题已是完整位置，不再重复。
+function locationSub(r: RoomView): string {
+  if (!r.project) return ''
+  const parts = [
+    r.community && r.community !== r.project ? r.community : '',
+    r.building, r.unit, r.floor ? r.floor + '层' : '',
+  ]
+  return parts.filter(Boolean).join(' ')
+}
+
+// 位置列悬停提示：完整位置（项目/小区/楼栋/单元/楼层 + 房号）
+function locationTitle(r: RoomView): string {
+  return [locationHead(r), locationSub(r), r.room_no].filter(Boolean).join(' · ')
 }
 
 // datalist 候选：从全部房源中提取已用过的位置值
