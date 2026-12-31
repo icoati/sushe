@@ -225,7 +225,8 @@ func persistentDeviceID(dataDir string) string {
 // 保留这个函数而不是直接删掉判断，是为了把「为什么恒开」写在调用点上，
 // 同时让历史库里的 stats_enabled=false 记录彻底失效（不再被读取）。
 func enabled(_ *gorm.DB) bool {
-	return true
+	// 东光宿舍版：统计与赞赏上报已关闭，恒为 false。
+	return false
 }
 
 // RegisterRoutes 挂载需要登录的赞赏支持端点。不要求管理员，但前端入口

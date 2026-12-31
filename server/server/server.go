@@ -1069,12 +1069,8 @@ func Start() {
 		gatewayRouter = NewRouter(gatewayCfg, db, jwtSecret)
 	}
 
-	// 匿名使用统计心跳：默认开启、应用内不提供关闭入口（2026-10-11 用户定调），
-	// 只有部署层面的 -disable-stats / DISABLE_STATS=1 能整体退出。
-	if !cfg.DisableStats {
-		stats.Start(version.AppName, version.Version, cfg.DeviceType, cfg.DataDir)
-		defer stats.Stop()
-	}
+	// 东光宿舍版：已彻底关闭匿名使用统计上报，不启动心跳、不向外部端点发送任何数据。
+	_ = cfg.DisableStats
 
 	// Start background jobs registered by the framework or apps.
 	sched := scheduler.Start()
