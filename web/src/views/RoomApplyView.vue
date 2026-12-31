@@ -50,7 +50,7 @@
           </label>
 
           <!-- 介绍费：村民自己决定给不给介绍人、给多少（按平台规则） -->
-          <div v-if="referral.policy !== 'off'" class="rounded-xl border border-border p-3 space-y-2">
+          <div v-if="REFERRAL_ENABLED && referral.policy !== 'off'" class="rounded-xl border border-border p-3 space-y-2">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold">介绍费（选填）</span>
               <span class="text-[11px] text-muted-foreground">
@@ -171,6 +171,7 @@ import { getPublicConfigs } from '../api/config'
 import { getPublicRoomApplyInfo, submitPublicRoomApply } from '../api/rental'
 import { compressImageFile, DEFAULT_IMAGE_COMPRESS_CONFIG } from '../utils/imageCompress'
 import { parseReferralSettings, type ReferralSettings } from '../utils/referral'
+import { REFERRAL_ENABLED } from '../utils/features'
 
 // 免登录的房源登记页（村委/中介场景）：村民扫码填房源（可选带上现有租户），
 // 提交进台账的「待审房源」队列。公开路由，不需要登录态，也不带台账参数。

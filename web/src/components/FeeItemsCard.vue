@@ -153,7 +153,7 @@
           </p>
         </div>
         <label class="flex items-center gap-2 text-sm text-foreground">
-          <input v-model="form.enabled" type="checkbox" class="w-4 h-4 accent-indigo-500" />
+          <input v-model="form.enabled" type="checkbox" class="w-4 h-4 accent-brand-500" />
           启用（出账时并入每期账单）
         </label>
         <p class="text-[11px] text-muted-foreground">
@@ -162,7 +162,7 @@
         </p>
         <div class="rounded-xl border border-border p-3 space-y-1.5">
           <label class="flex items-center gap-2 text-sm text-foreground">
-            <input v-model="form.receipt_hidden" type="checkbox" class="w-4 h-4 accent-indigo-500" />
+            <input v-model="form.receipt_hidden" type="checkbox" class="w-4 h-4 accent-brand-500" />
             单据上不单列这一项
           </label>
           <p class="text-[11px] text-muted-foreground leading-4">

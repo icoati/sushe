@@ -1,11 +1,11 @@
 {
-  "name": "租房管理",
-  "short_name": "租房管理",
+  "name": "东光股份 · 宿舍管理",
+  "short_name": "宿舍管理",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#2563eb",
-  "background_color": "#f8fafc",
+  "theme_color": "#E86410",
+  "background_color": "#FAF8F5",
   "icons": [
     { "src": "/favicon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/favicon-512.png", "sizes": "512x512", "type": "image/png" }

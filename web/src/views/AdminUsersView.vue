@@ -29,8 +29,8 @@
           房东入驻申请（{{ landlordApps.length }}）
         </h2>
         <p class="text-sm text-muted-foreground mt-1">
-          房东在注册页填的入驻资料。通过后他能管理自己的房源与租户（数据在自己的个人台账里，
-          与他人默认隔离）；驳回会把账号停用，之后想放行可在用户列表里重新启用。
+          注册时填写的入驻资料。通过后账号可用并自动加入唯一的「公司宿舍台账」，
+          业务权限请在「项目维护」里绑定项目后获得；驳回会把账号停用，之后可在用户列表里重新启用。
         </p>
       </div>
       <ul class="divide-y divide-border">
@@ -66,8 +66,8 @@
           待审核注册申请（{{ pendingUsers.length }}）
         </h2>
         <p class="text-sm text-muted-foreground mt-1">
-          待审核账号可以登录，但看不到任何业务数据；通过后即可在自己的个人台账里开始使用，
-          要参与别人的共同台账，由那个台账的管理者邀请。
+          待审核账号可以登录，但看不到任何业务数据；通过后会自动加入唯一的「公司宿舍台账」，
+          再由管理员在「项目维护」里绑定项目并设置权限级别。
         </p>
       </div>
       <ul class="divide-y divide-border">
@@ -92,10 +92,13 @@
       <div class="flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6 border-b border-border">
         <div>
           <h2 class="text-lg font-bold text-foreground">用户列表</h2>
-          <p class="text-sm text-muted-foreground">管理账号（启用/禁用、重置密码、删除）；业务权限按台账在各台账的「成员与权限」里维护</p>
+          <p class="text-sm text-muted-foreground">
+            管理账号（启用/禁用、重置密码、删除、后台权限）；各账号的业务权限请到「项目维护」中绑定项目并设置级别（管理/编辑/只读）
+          </p>
         </div>
         <div class="flex items-center gap-2 w-full sm:w-auto">
           <button type="button" class="btn-brand whitespace-nowrap" @click="openCreateUser">＋ 新增账号</button>
+          <button type="button" class="btn-ghost whitespace-nowrap" @click="showUserImport = true">批量导入</button>
           <div class="relative flex-1 sm:flex-none">
             <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
             <input v-model="search" type="text" placeholder="搜索昵称/用户名..." class="input-field !pl-10 sm:w-64" @keyup.enter="reload" />
@@ -255,7 +258,7 @@
               <button v-if="canTouch(user)" type="button" class="btn-ghost !px-2 !py-1 !text-[11px]" @click="openNamePanel(user)">显示名</button>
               <button v-if="canTouch(user)" type="button" class="btn-ghost !px-2 !py-1 !text-[11px]" @click="handleToggleStatus(user)">{{ user.status === 1 ? '禁用' : '启用' }}</button>
               <button v-if="canTouch(user)" type="button" class="btn-ghost !px-2 !py-1 !text-[11px]" @click="handleResetPassword(user)">重置密码</button>
-              <button v-if="myPerms.is_super && user.id !== myId" type="button" class="btn-ghost !px-2 !py-1 !text-[11px]" @click="openPermPanel(user)">权限</button>
+              <button v-if="myPerms.is_super && user.id !== myId" type="button" class="btn-ghost !px-2 !py-1 !text-[11px]" @click="openPermPanel(user)">后台权限</button>
               <button v-if="canTouch(user)" type="button" class="btn-ghost !px-2 !py-1 !text-[11px] text-destructive" @click="handleDelete(user)">删除</button>
             </div>
           </li>
@@ -289,7 +292,7 @@
           <input v-model="newUserForm.phone" type="text" class="input-field" placeholder="仅联系/认人用，不参与登录" />
         </div>
         <p class="text-xs text-muted-foreground leading-5">
-          账号创建后直接可用（跳过注册与审核），角色为普通用户；业务权限请在台账的「成员与权限」里邀请并授权。
+          账号创建后直接可用（跳过注册与审核），角色为普通用户，并自动加入唯一的「公司宿舍台账」；业务权限请到「项目维护」中绑定项目并设置级别。
         </p>
         <div v-if="createUserError" class="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-lg">{{ createUserError }}</div>
         <div class="flex gap-3 pt-1">
@@ -298,6 +301,17 @@
         </div>
       </form>
     </Modal>
+
+    <!-- 批量导入用户 -->
+    <AdminImportModal
+      v-model="showUserImport"
+      title="批量导入用户"
+      description="每行创建一个账号：创建后可直接登录（跳过注册审核），角色为普通用户，并自动加入唯一的「公司宿舍台账」，业务权限请到「项目维护」中绑定项目后获得；用户名已存在的行会跳过并提示。"
+      columns-hint="用户名（必填）、密码（必填，至少 6 位）、显示名（选填）、手机号（选填）"
+      :template-fn="downloadUserImportTemplate"
+      :import-fn="importUsers"
+      @imported="loadUsers"
+    />
 
     <!-- 重置密码 -->
     <Modal v-model="resetModalVisible" title="重置密码">
@@ -329,8 +343,8 @@
           </div>
         </div>
         <p class="text-xs leading-5 text-muted-foreground">
-          通过后他会立刻拿到自己的「个人台账」（只有他自己能看），可以开始录房源与账单。
-          要让他参与某个共同台账，请到那个台账的「成员与权限」里邀请（对方接受后生效）。
+          通过后账号即可登录，并自动加入唯一的「公司宿舍台账」（默认无业务权限）。
+          请到「项目维护」里绑定项目并设置管理/编辑/只读级别，他才能看到对应项目的数据。
         </p>
         <div v-if="approveError" class="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-lg">{{ approveError }}</div>
         <div class="flex gap-3 pt-1">
@@ -463,20 +477,21 @@
 
 <script setup lang="ts">
 import { formatDate } from '../utils/datetime'
-// 用户管理：账号维度的操作（启用/禁用、重置密码、删除）+ 注册审核。
+// 用户管理：账号维度的操作（启用/禁用、重置密码、删除）+ 注册审核 + 后台权限。
 //
-// 0.5.2 起业务权限不再是「按人一套全局权限」，而是「按台账一套成员权限」，
-// 所以这一页不再有权限矩阵：在哪里能做什么，由各台账的管理者在
-// 「成员与权限」里勾选（入口在顶栏的台账切换器里）。
+// 2026-12-31：业务权限（模块档位 + 项目范围）统一在「项目维护」里按项目绑定成员维护，
+// 本页不再提供业务权限入口，只保留账号管理与超级管理员的后台权限。
 import { ref, computed, onMounted } from 'vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import AdminImportModal from '../components/AdminImportModal.vue'
 import BatchResultModal from '../components/BatchResultModal.vue'
 import SelectionCheckbox from '../components/SelectionCheckbox.vue'
 import { useTableSelection } from '../composables/useTableSelection'
 import { batchResultOf, useBatchAction } from '../composables/useBatchAction'
 import {
   batchDeleteUsers, batchSetUserStatus,
-  createUserByAdmin, getUsers, updateUser, toggleUserStatus, deleteUser, resetUserPassword,
+  createUserByAdmin, downloadUserImportTemplate, getUsers, updateUser, toggleUserStatus, deleteUser,
+  importUsers, resetUserPassword,
   getMyAdminPerms, setUserSuper, setUserAdminPerms, type AdminPermDef, type MyAdminPerms,
 } from '../api/user'
 import Modal from '../components/Modal.vue'
@@ -511,7 +526,7 @@ const userColumns = [
   { key: 'role', label: '角色', defaultWidth: 150, minWidth: 110 },
   { key: 'status', label: '状态', defaultWidth: 110, minWidth: 90 },
   { key: 'created_at', label: '创建时间', defaultWidth: 180, minWidth: 150 },
-  { key: 'operation', label: '操作', defaultWidth: 220, minWidth: 180, hideable: false },
+  { key: 'operation', label: '操作', defaultWidth: 260, minWidth: 200, hideable: false },
 ]
 const { isVisible, toggleColumn, resetColumns, stickyAction, toggleStickyAction } = useResizableColumns('admin-users', userColumns)
 const visibleUserColumns = computed(() => userColumns.filter((column) => column.key === 'operation' || isVisible(column.key)))
@@ -828,6 +843,8 @@ function batchSetStatus(status: 0 | 1) {
 
 // 新增账号（2026-12-30）
 const createUserOpen = ref(false)
+// 批量导入用户（2026-12-31）
+const showUserImport = ref(false)
 const createUserLoading = ref(false)
 const createUserError = ref('')
 const newUserForm = ref({ username: '', password: '', phone: '' })

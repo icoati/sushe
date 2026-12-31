@@ -190,7 +190,7 @@ func handleStats(db *gorm.DB) gin.HandlerFunc {
 				if err == nil {
 					days = int(d.Sub(t0).Hours() / 24)
 				}
-				// 展示名：项目名称优先，没填回落小区 / 分公司 / 房号（与宿舍房源位置列主标题同口径）
+				// 展示名：项目名称优先，没填回落小区 / 公司 / 房号（与宿舍房源位置列主标题同口径）
 				name := strings.TrimSpace(r.Project)
 				if name == "" {
 					name = strings.TrimSpace(r.Community)

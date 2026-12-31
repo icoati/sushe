@@ -1414,6 +1414,8 @@ func NewRouter(cfg config.Config, db *gorm.DB, jwtSecret string) *gin.Engine {
 		appGroup.StaticFile("/favicon-192.png", cfg.WebDir+"/favicon-192.png")
 		appGroup.StaticFile("/favicon-512.png", cfg.WebDir+"/favicon-512.png")
 		appGroup.StaticFile("/apple-touch-icon.png", cfg.WebDir+"/apple-touch-icon.png")
+		// 公司品牌标识（东光股份），侧栏 / 登录页 / 总览横幅使用
+		appGroup.StaticFile("/logo-mark.png", cfg.WebDir+"/logo-mark.png")
 		appGroup.GET("/manifest.webmanifest", func(c *gin.Context) {
 			c.Header("Content-Type", "application/manifest+json")
 			c.File(cfg.WebDir + "/manifest.webmanifest")

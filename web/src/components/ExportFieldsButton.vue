@@ -36,7 +36,7 @@
           :key="f.label"
           class="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-sm text-foreground cursor-pointer hover:bg-muted/60"
         >
-          <input v-model="selected" type="checkbox" :value="f.label" class="h-4 w-4 shrink-0 accent-indigo-500" />
+          <input v-model="selected" type="checkbox" :value="f.label" class="h-4 w-4 shrink-0 accent-brand-500" />
           <span class="min-w-0 truncate">{{ f.label }}</span>
           <span v-if="f.required" class="ml-auto badge shrink-0 !px-1.5 !py-0 text-[10px] bg-amber-500/10 text-amber-600 dark:text-amber-300">回导必需</span>
         </label>

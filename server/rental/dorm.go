@@ -829,7 +829,7 @@ type dormSummary struct {
 	CompanyCost  float64 `json:"company_cost_monthly"`
 	PerCapita    float64 `json:"per_capita"`
 	OccupancyRate float64 `json:"occupancy_rate"`
-	// Groups 按维度（分公司/区域/项目）拆分的明细；仅当带 ?group_by= 时返回。
+	// Groups 按维度（公司/区域/项目）拆分的明细；仅当带 ?group_by= 时返回。
 	Groups []dormGroupSummary `json:"groups,omitempty"`
 }
 
@@ -1101,7 +1101,7 @@ func handleDormSummary(db *gorm.DB) gin.HandlerFunc {
 		if summary.Residents > 0 {
 			summary.PerCapita = summary.CompanyCost / float64(summary.Residents)
 		}
-		// 2026-12-30：按分公司/区域/项目拆分（?group_by=branch|region|project）
+		// 2026-12-30：按公司/区域/项目拆分（?group_by=branch|region|project）
 		if dim := strings.TrimSpace(c.Query("group_by")); dim == "branch" || dim == "region" || dim == "project" {
 			summary.Groups = buildDormGroups(db, c, ledgerIDs, dim)
 		}

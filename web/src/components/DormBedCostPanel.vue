@@ -1,17 +1,5 @@
 <template>
-  <div class="page-container animate-fade-in">
-    <PageHeader title="床位与费用" description="按房间管理床位与费用项（水电、采暖、物业等），并查看床位与在住概况、按维度拆分；月租金合计与人均成本见总览" />
-
-    <!-- 按项目行级权限（2026-12-30）：受限成员提示当前可见的项目范围 -->
-    <div
-      v-if="ledgerStore.projectRestricted"
-      class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground bg-muted/60 rounded-xl px-3 py-2 mb-2"
-    >
-      <span>当前账号仅可查看与操作项目：</span>
-      <span class="font-medium text-foreground">{{ ledgerStore.currentProjects.join('、') }}</span>
-      <span class="text-[11px]">（如需调整请联系台账管理者）</span>
-    </div>
-
+  <div class="space-y-4">
     <!-- 床位与入住概览（2026-12-30 重新布局）：「在租月租金合计」「人均住宿成本」已移到总览，
          这里只保留房源/床位/在住/合同到期；「空置床位」并入床位卡片，桌面单排 5 张 -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-4">
@@ -42,12 +30,12 @@
       </div>
     </div>
 
-    <!-- 按分公司 / 区域 / 项目拆分（2026-12-30） -->
+    <!-- 按公司 / 区域 / 项目拆分（2026-12-30） -->
     <div class="surface rounded-2xl p-4 mb-4">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
           <h3 class="text-sm font-semibold text-foreground">按维度拆分</h3>
-          <p class="text-[11px] text-muted-foreground mt-0.5">按分公司 / 区域 / 项目分别统计床位、在住人数与人均住宿成本</p>
+          <p class="text-[11px] text-muted-foreground mt-0.5">按公司 / 区域 / 项目分别统计床位、在住人数与人均住宿成本</p>
         </div>
         <div class="flex items-center gap-1.5">
           <button
@@ -324,11 +312,12 @@
 </template>
 
 <script setup lang="ts">
+// 床位与费用面板（2026-12-31 从独立页面 LeasesView 抽出，嵌入「宿舍房源」页的「床位与费用」页签）：
+// 顶部概览与按公司/区域/项目拆分 + 床位、费用项两个子页签（增删改查）。
 import { computed, onMounted, reactive, ref } from 'vue'
-import PageHeader from '../components/PageHeader.vue'
-import FilterPanel from '../components/FilterPanel.vue'
-import Modal from '../components/Modal.vue'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
+import FilterPanel from './FilterPanel.vue'
+import Modal from './Modal.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import { useLedgerStore } from '../stores/ledger'
 import { toast } from '../utils/toast'
 import { getRooms, type Room } from '../api/rental'
@@ -359,15 +348,15 @@ function bearerClass(bearer: string) {
   return 'text-muted-foreground'
 }
 
-// 按维度拆分（2026-12-30）：分公司 / 区域 / 项目
+// 按维度拆分（2026-12-30）：公司 / 区域 / 项目
 type BreakdownDim = 'branch' | 'region' | 'project'
 const breakdownDims: { key: BreakdownDim; label: string }[] = [
-  { key: 'branch', label: '按分公司' },
+  { key: 'branch', label: '按公司' },
   { key: 'region', label: '按区域' },
   { key: 'project', label: '按项目' },
 ]
 const breakdownDim = ref<BreakdownDim>('region')
-const breakdownDimLabel = computed(() => ({ branch: '分公司', region: '区域', project: '项目' }[breakdownDim.value]))
+const breakdownDimLabel = computed(() => ({ branch: '公司', region: '区域', project: '项目' }[breakdownDim.value]))
 const summary = reactive<DormSummary>({
   rooms: 0, beds: 0, occupied_beds: 0, vacant_beds: 0, residents: 0,
   tenants_active: 0, members_active: 0, contracts: 0, contract_overdue: 0,
@@ -483,7 +472,7 @@ const costBearerFilter = ref('')
 const rooms = ref<Room[]>([])
 const costFilterCount = computed(() => (costRoomId.value ? 1 : 0) + (costTypeFilter.value ? 1 : 0) + (costBearerFilter.value ? 1 : 0))
 
-// 房间显示名：项目（或小区/分公司）+ 房号，避免不同项目下同名房号（如都有「01号宿舍」）分不清。
+// 房间显示名：项目（或小区/公司）+ 房号，避免不同项目下同名房号（如都有「01号宿舍」）分不清。
 function roomOptionLabel(r: Room) {
   const head = (r.project || r.community || r.branch || '').trim()
   return head ? `${head} · ${r.room_no}` : r.room_no

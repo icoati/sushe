@@ -928,3 +928,123 @@ func readFullBackupAuditLog(t *testing.T, logDir string) string {
 	}
 	return text.String()
 }
+
+// TestFullBackupRestorePreservesDormCustomData 二开后的宿舍域数据（项目字典/床位/费用项/
+// 项目白名单/房源宿舍字段）全盘备份→恢复后必须原样保留，不因二开新增表或字段丢失。
+func TestFullBackupRestorePreservesDormCustomData(t *testing.T) {
+	db, _ := setupFullBackupTestEnv(t)
+	seedFullBackupFixture(t, db)
+
+	// 房源上补充二开新增的宿舍字段（公司/区域/项目/床位容量/月租金等）
+	if err := db.Model(&Room{}).Where("room_no = ?", "101").Updates(map[string]interface{}{
+		"branch": "东光股份", "region": "华北一区", "project": "联通大厦",
+		"bed_capacity": 6, "monthly_rent": 6000, "deposit": 5000, "signed": true,
+		"gender_restriction": "男", "room_type": "员工宿舍", "manager_name": "宿管甲",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var room Room
+	if err := db.Where("room_no = ?", "101").First(&room).Error; err != nil {
+		t.Fatal(err)
+	}
+	var ledgerID uint
+	_ = db.Model(&Room{}).Select("org_id").Where("id = ?", room.ID).Scan(&ledgerID)
+
+	// 项目字典
+	if err := db.Create(&Project{LedgerID: ledgerID, Name: "联通大厦", Branch: "东光股份", Region: "华北一区"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 床位
+	if err := db.Create(&Bed{LedgerID: ledgerID, RoomID: room.ID, BedNo: "A上", Bunk: "上铺", Status: "可用"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 费用项
+	if err := db.Create(&CostItem{
+		LedgerID: ledgerID, RoomID: room.ID, CostType: "物业费", Amount: 310.33,
+		Cycle: "月", Bearer: "公司", IncludeInPerCapita: true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 账号 + 台账成员（带项目白名单权限）
+	staff := database.User{Username: "dorm-staff", Password: "x", Role: "user", Status: 1, AuthVersion: 1}
+	if err := db.Create(&staff).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&LedgerMember{
+		LedgerID: ledgerID, UserID: staff.ID, Role: MemberRoleMember, Status: MemberStatusActive,
+		Perms: `{"rooms":"edit","tenants":"view"}`, Projects: `["联通大厦"]`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	name, err := createFullBackupArchive(db, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 备份后把二开数据改坏/删掉，恢复后应回到备份时状态
+	if err := db.Where("org_id = ? AND name = ?", ledgerID, "联通大厦").Delete(&Project{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Where("room_id = ?", room.ID).Delete(&Bed{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Where("room_id = ?", room.ID).Delete(&CostItem{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&room).Updates(map[string]interface{}{"branch": "", "region": "", "monthly_rent": 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&LedgerMember{}).Where("org_id = ? AND user_id = ?", ledgerID, staff.ID).Update("projects", "").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	staging, err := prepareFullBackupRestore(filepath.Join(fullBackupsDir(), name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(staging)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/rental/backups/full/"+name+"/restore", nil)
+	c.Set("userID", uint(1))
+	c.Set("username", "admin")
+	if _, err := executeFullBackupRestore(c, db, staging, name); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	resetFullBackupMaintenanceForTest()
+
+	restored, err := database.InitDB(config.C.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.CloseDB(restored)
+
+	var gotRoom Room
+	if err := restored.First(&gotRoom, room.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if gotRoom.Branch != "东光股份" || gotRoom.Region != "华北一区" || gotRoom.Project != "联通大厦" ||
+		gotRoom.BedCapacity != 6 || gotRoom.MonthlyRent != 6000 || gotRoom.Deposit != 5000 || !gotRoom.Signed {
+		t.Fatalf("restored room dorm fields lost: %+v", gotRoom)
+	}
+	var p Project
+	if err := restored.Where("org_id = ? AND name = ?", ledgerID, "联通大厦").First(&p).Error; err != nil {
+		t.Fatalf("restored project lost: %v", err)
+	}
+	if p.Branch != "东光股份" || p.Region != "华北一区" {
+		t.Fatalf("restored project meta = %+v", p)
+	}
+	var beds []Bed
+	if err := restored.Where("room_id = ?", room.ID).Find(&beds).Error; err != nil || len(beds) != 1 || beds[0].BedNo != "A上" {
+		t.Fatalf("restored beds = %+v err=%v", beds, err)
+	}
+	var costs []CostItem
+	if err := restored.Where("room_id = ?", room.ID).Find(&costs).Error; err != nil || len(costs) != 1 || costs[0].Amount != 310.33 || costs[0].Bearer != "公司" {
+		t.Fatalf("restored cost items = %+v err=%v", costs, err)
+	}
+	lm := memberOf(restored, staff.ID, ledgerID)
+	if lm == nil || lm.Projects != `["联通大厦"]` || lm.Perms != `{"rooms":"edit","tenants":"view"}` {
+		t.Fatalf("restored ledger member scope/perms lost: %+v", lm)
+	}
+}

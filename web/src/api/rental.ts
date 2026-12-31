@@ -62,7 +62,7 @@ export type RoomLocationFilters = {
   unit?: string
   floor?: string
   room_id?: number
-  // 宿舍维度筛选（2026-12-30）：分公司 / 区域 / 项目
+  // 宿舍维度筛选（2026-12-30）：公司 / 区域 / 项目
   branch?: string
   region?: string
   project?: string
@@ -116,7 +116,7 @@ export interface Room {
   /** 后端返回的最后更新时间（列表可选列，默认隐藏） */
   updated_at?: string
   // ---- 宿舍管理扩展（2026-12-29 公司宿舍台账改造）----
-  /** 分公司（如 食品分公司 / 保安分公司） */
+  /** 公司（如 食品公司 / 保安公司） */
   branch?: string
   /** 区域（大区/片区） */
   region?: string
@@ -2946,4 +2946,114 @@ export function deleteCustomMeterReading(id: number) {
 /** 批量删除自定义表读数（2026-12-25）：删除后重算受影响表的上期读数链。 */
 export function batchDeleteCustomMeterReadings(ids: number[]) {
   return request.post(withLedgerUrl('/api/rental/custom-meter-readings/batch-delete'), { ids })
+}
+
+// ---------- 项目维护（项目 → 公司 / 区域，2026-12-31） ----------
+
+/** 项目负责成员权限级别：manage=管理（完全）/ edit=编辑 / view=只读 / none=无权限 */
+export type ProjectMemberLevel = 'manage' | 'edit' | 'view' | 'none'
+
+/** 项目绑定的负责成员（权限按账号统一生效）。 */
+export interface ProjectMember {
+  user_id: number
+  username: string
+  display_name: string
+  level: ProjectMemberLevel
+}
+
+/** 项目字典行：项目名称唯一，统一维护对应公司与区域。 */
+export interface ProjectItem {
+  id: number
+  name: string
+  branch: string
+  region: string
+  /** 该项目下当前有多少间房源（含归档） */
+  room_count: number
+  /** 绑定到该项目的负责成员 */
+  members: ProjectMember[]
+  updated_at?: string
+}
+
+/** 绑定成员候选账号 / 当前账号是否有权绑定。 */
+export interface ProjectMemberOptions {
+  can_manage: boolean
+  users: { id: number; username: string; display_name: string }[]
+}
+
+export function getProjectMemberOptions() {
+  return request.get<{ code: number; message?: string; data: ProjectMemberOptions }>(
+    withLedgerUrl('/api/rental/projects/member-options'),
+  )
+}
+
+/** 绑定成员并设置权限级别（管理 / 编辑 / 只读）。 */
+export function bindProjectMember(projectId: number, userId: number, level: 'manage' | 'edit' | 'view') {
+  return request.put<{ code: number; message?: string; data: { project_id: number; user_id: number; level: string } }>(
+    withLedgerUrl(`/api/rental/projects/${projectId}/members/${userId}`),
+    { level },
+  )
+}
+
+/** 解除项目成员绑定（若该账号不再负责任何项目，会同时清空其业务权限）。 */
+export function unbindProjectMember(projectId: number, userId: number) {
+  return request.delete<{ code: number; message?: string; data: { project_id: number; user_id: number } }>(
+    withLedgerUrl(`/api/rental/projects/${projectId}/members/${userId}`),
+  )
+}
+
+/** 项目列表（打开时后端会自动把历史房源里的项目补建进字典）。 */
+export function getProjects() {
+  return request.get<{ code: number; message?: string; data: ProjectItem[] }>(
+    withLedgerUrl('/api/rental/projects'),
+  )
+}
+
+export function createProject(payload: { name: string; branch: string; region: string }) {
+  return request.post<{ code: number; message?: string; data: ProjectItem }>(
+    withLedgerUrl('/api/rental/projects'), payload,
+  )
+}
+
+export function updateProject(id: number, payload: { name: string; branch: string; region: string }) {
+  return request.put<{ code: number; message?: string; data: ProjectItem }>(
+    withLedgerUrl(`/api/rental/projects/${id}`), payload,
+  )
+}
+
+export function deleteProject(id: number) {
+  return request.delete<{ code: number; message?: string; data: { id: number } }>(
+    withLedgerUrl(`/api/rental/projects/${id}`),
+  )
+}
+
+// ---------- 批量导入结果（项目 / 用户通用，2026-12-31） ----------
+
+export interface AdminImportRowError {
+  row: number
+  name: string
+  reason: string
+}
+
+export interface AdminImportSummary {
+  created: number
+  updated?: number
+  skipped?: number
+  failed: number
+  errors: AdminImportRowError[]
+}
+
+/** 下载项目导入模板（xlsx：项目名称 / 公司 / 区域）。 */
+export function downloadProjectImportTemplate() {
+  download(withLedgerUrl('/api/rental/projects/import/template'))
+}
+
+/** 批量导入项目：按项目名称 upsert，已存在则更新公司/区域并同步名下房源。 */
+export function importProjects(file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post<{ code: number; message?: string; data: AdminImportSummary }>(
+    withLedgerUrl('/api/rental/projects/import'),
+    form,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  )
 }

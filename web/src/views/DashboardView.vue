@@ -5,6 +5,13 @@
     <div class="relative overflow-hidden rounded-2xl bg-brand-gradient p-3 sm:p-9 shadow-glow">
       <div class="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-white/10 blur-2xl"></div>
       <div class="absolute -bottom-20 -left-10 w-56 h-56 rounded-full bg-black/10 blur-2xl"></div>
+      <!-- 公司 logo 水印（白色剪影，右侧装饰） -->
+      <img
+        src="/logo-mark.png"
+        alt=""
+        aria-hidden="true"
+        class="pointer-events-none select-none absolute -right-4 -top-6 sm:right-8 sm:top-1/2 sm:-translate-y-1/2 h-36 w-36 sm:h-44 sm:w-44 object-contain opacity-[0.16] brightness-0 invert"
+      />
       <div class="relative">
         <p class="text-white/80 text-xs sm:text-sm font-medium">{{ greeting }}，{{ authStore.user?.username || '宿管' }} 👋</p>
         <h1 class="text-lg sm:text-3xl font-extrabold text-white mt-0.5 sm:mt-2">宿舍管理</h1>
@@ -425,7 +432,7 @@ const statCards = computed(() => [
     sub: `元 · 未过期房源 ${Math.max(0, (dorm.value?.contracts ?? 0) - (dorm.value?.contract_overdue ?? 0))} 间`,
     bg: 'bg-sky-500/10 text-sky-600 dark:text-sky-300',
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
-    to: { path: '/admin/dorm' },
+    to: { path: '/admin/rooms', query: { tab: 'dorm' } },
     title: '查看床位与费用（按维度拆分）',
   },
   {
@@ -435,7 +442,7 @@ const statCards = computed(() => [
     sub: `元/人月 · 公司月成本 ${fmtMoney(dorm.value?.company_cost_monthly ?? 0)} 元`,
     bg: 'bg-violet-500/10 text-violet-600 dark:text-violet-300',
     icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m-6 4h6m-6 4h4M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z"/></svg>',
-    to: { path: '/admin/dorm' },
+    to: { path: '/admin/rooms', query: { tab: 'dorm' } },
     title: '查看床位与费用（按维度拆分）',
   },
   ...(billingEnabled ? [{

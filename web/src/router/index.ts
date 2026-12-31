@@ -10,9 +10,10 @@ import { moduleEnabled, BILLING_MODULES_ENABLED, SELF_SERVICE_ENABLED } from '..
 const adminChildren = [
   { path: '', name: 'Home', component: () => import('../views/DashboardView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
   { path: 'rooms', name: 'RentalRooms', component: () => import('../views/RoomsView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
-  // 租赁合同（2026-12-29 宿舍改造）：房间之上的「房源批次」层，
-  // 一份合同可含多间房；与房源同属「房源」模块权限。
-  { path: 'dorm', name: 'DormBeds', component: () => import('../views/LeasesView.vue'), meta: { requiresAccess: true, module: 'rooms' } },
+  // 项目维护（2026-12-31）：统一维护 项目→公司/区域，并绑定项目负责成员及其管理/编辑权限。
+  { path: 'projects', name: 'RentalProjects', component: () => import('../views/ProjectsView.vue'), meta: { requiresAccess: true, module: 'rooms', superOnly: true } },
+  // 床位与费用（2026-12-31 已并入「宿舍房源」页的「床位与费用」页签）；旧地址重定向保持书签可用。
+  { path: 'dorm', name: 'DormBeds', redirect: { path: '/admin/rooms', query: { tab: 'dorm' } }, meta: { requiresAccess: true, module: 'rooms' } },
   { path: 'tenants', name: 'RentalTenants', component: () => import('../views/TenantsView.vue'), meta: { requiresAccess: true, module: 'tenants' } },
   // 租户详情统计（2026-12-25）：资料 + 入住天数 + 每月账单/水电/交租记录。
   { path: 'tenants/:id', name: 'RentalTenantDetail', component: () => import('../views/TenantDetailView.vue'), meta: { requiresAccess: true, module: 'tenants' } },
@@ -22,7 +23,8 @@ const adminChildren = [
   { path: 'bill-templates/:id', name: 'BillTemplateEditor', component: () => import('../views/BillTemplateEditorView.vue'), meta: { requiresAccess: true, module: 'bills' } },
   // 批量导入独立页面（2026-12-14 用户反馈弹窗显示不全）：三种导入共用一个视图，
   // kind 与权限模块走 meta，与对应列表页门禁同口径。
-  { path: 'import/tenants', name: 'ImportTenants', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'tenants', importKind: 'tenants' } },
+  // 住宿员工导入已下线（2026-12-31）；旧地址回到住宿员工页。
+  { path: 'import/tenants', name: 'ImportTenants', redirect: '/admin/tenants', meta: { requiresAccess: true, module: 'tenants' } },
   { path: 'import/rooms', name: 'ImportRooms', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'rooms', importKind: 'rooms' } },
   { path: 'import/bills', name: 'ImportBills', component: () => import('../views/ImportPreviewView.vue'), meta: { requiresAccess: true, module: 'bills', importKind: 'bills' } },
   { path: 'meters', name: 'RentalMeters', component: () => import('../views/MeterRecordsView.vue'), meta: { requiresAccess: true, module: 'meters' } },
@@ -31,7 +33,8 @@ const adminChildren = [
   { path: 'analytics', name: 'RentalAnalytics', component: () => import('../views/AnalyticsView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
   { path: 'reports', name: 'RentalReport', component: () => import('../views/ReportView.vue'), meta: { requiresAccess: true, module: 'analytics' } },
   { path: 'profile', name: 'Profile', component: () => import('../views/ProfileView.vue') },
-  { path: 'settings', name: 'Settings', component: () => import('../views/SettingsView.vue') },
+  // 偏好设置（显示名 / 主题模式）已并入「个人资料」（2026-12-31）；旧地址重定向保持可用。
+  { path: 'settings', name: 'Settings', redirect: '/admin/profile' },
   { path: 'users', name: 'AdminUsers', component: () => import('../views/AdminUsersView.vue'), meta: { requiresAdmin: true, adminPerm: 'users' } },
   { path: 'configs', name: 'AdminConfigs', component: () => import('../views/AdminConfigView.vue'), meta: { requiresAdmin: true, adminPerm: 'configs' } },
   { path: 'business-configs', name: 'AdminBusinessConfigs', component: () => import('../views/AdminBusinessConfigView.vue'), meta: { requiresAdmin: true, adminPerm: 'configs' } },
@@ -373,6 +376,18 @@ router.beforeEach(async (to, from, next) => {
     // （rentalAccess store），会造成「菜单亮着、点进去被弹回个人资料页」，
     // 已统一改读本 store。
     const mod = to.meta.module as ModuleKey | undefined
+    // 仅超级管理员可进的页面（项目维护）：非超管手敲 URL 也进不去，按默认落地规则送回。
+    if (to.meta.superOnly && !authStore.isSuperAdmin) {
+      const first = firstViewableRoute(ledgerStore)
+      if (first && first !== to.name) {
+        next({ name: first })
+        return
+      }
+      if (to.name !== 'Profile') {
+        next({ name: 'Profile' })
+        return
+      }
+    }
     if (mod && !ledgerStore.canView(mod)) {
       const first = firstViewableRoute(ledgerStore)
       // 回落目标与当前目标相同时不再跳转（避免守卫里出现无限重定向：

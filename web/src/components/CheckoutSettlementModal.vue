@@ -36,16 +36,11 @@
       </div>
 
       <section class="rounded-xl border border-border p-2.5 sm:p-3">
-        <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-          <div class="min-w-0">
-            <h3 class="text-[13px] font-semibold text-foreground sm:text-sm">末表读数</h3>
-            <p class="text-[10px] text-muted-foreground">{{ readingMeta }}</p>
-          </div>
-          <button type="button" class="btn-ghost !px-2.5 !py-1.5 text-[11px] sm:!px-3 sm:!py-2 sm:text-xs" :disabled="!preview || loading || submitting" @click="recalculateMeterFees">
-            按末表重算水电燃气
-          </button>
+        <div class="mb-1.5">
+          <h3 class="text-[13px] font-semibold text-foreground sm:text-sm">末表读数</h3>
+          <p class="text-[10px] text-muted-foreground">{{ readingMeta }}</p>
         </div>
-        <p class="mb-1.5 text-[10px] leading-4 text-muted-foreground">末表只保存到本次结算快照，不覆盖历史抄表；末表不得低于上期读数。</p>
+        <p class="mb-1.5 text-[10px] leading-4 text-muted-foreground">末表只保存到本次结算快照，不覆盖历史抄表；末表不得低于上期读数；单价可按本次结算修改。</p>
         <div class="space-y-1.5">
           <div v-for="meter in meterRows" :key="meter.key" class="rounded-lg border border-border/70 bg-surface/70 p-2">
             <div class="mb-1 flex items-center justify-between gap-2">
@@ -69,15 +64,24 @@
                 <span class="mb-0.5 block text-[10px] text-muted-foreground">用量</span>
                 <span class="block text-xs text-foreground tabular-nums">{{ formatMeterNumber(meter.usage, meterKind(meter.key)) }}{{ meterUnitSuffix(meter.unit) }}</span>
               </div>
-              <div>
-                <span class="mb-0.5 block text-[10px] text-muted-foreground">单价</span>
-                <span class="block text-xs text-foreground tabular-nums">{{ meter.price == null ? '—' : `${formatMoney(meter.price)} 元/${meter.priceUnit}` }}</span>
-              </div>
+              <label class="block">
+                <span class="mb-0.5 block text-[10px] text-muted-foreground">单价<template v-if="meter.priceEditable">（元/{{ meter.priceUnit }}）</template></span>
+                <input
+                  v-if="meter.priceEditable"
+                  :value="meter.price ?? ''"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  class="input-field !px-2 !py-1.5 text-right tabular-nums"
+                  @input="updateMeterPrice(meter.key, $event)"
+                />
+                <span v-else class="block text-xs text-foreground tabular-nums">{{ meter.price == null ? '—' : `${formatMoney(meter.price)} 元/${meter.priceUnit}` }}</span>
+              </label>
             </div>
           </div>
         </div>
         <p v-if="readingError" class="mt-1.5 rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-300">{{ readingError }}</p>
-        <p v-else-if="form.auto_calc_fees" class="mt-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">已按末表重算，确认时服务端会按同一口径复核。</p>
+        <p v-else-if="form.auto_calc_fees" class="mt-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">已按当前末表与单价重算水电燃气，确认时服务端会按同一口径复核。</p>
       </section>
 
       <section class="rounded-xl border border-border p-2.5 sm:p-3">
@@ -210,6 +214,7 @@ interface MeterRow {
   now: number
   usage: number
   price: number | null
+  priceEditable?: boolean
   readonly?: boolean
   tou?: boolean
 }
@@ -315,6 +320,12 @@ function readingUsage(last: number, now: number): number {
   return round2(Math.max(0, numberValue(now) - numberValue(last)))
 }
 
+// 2026-12-31：水/电/燃气单价可在退租结算里自定义（默认取结算预览的单价），
+// 修改读数或单价都会自动重算水电燃气费用并联动下方合计。
+const prices = ref<Record<FinalReadingKey, number>>({
+  water: 0, elec: 0, gas: 0, elec_peak: 0, elec_valley: 0,
+})
+
 function applyFinalReading(data: Preview) {
   const reading = data.final_reading
   const water = reading.missing ? numberValue(reading.water_last) : numberValue(reading.water)
@@ -326,6 +337,13 @@ function applyFinalReading(data: Preview) {
     gas,
     elec_peak: reading.elec_peak != null ? numberValue(reading.elec_peak) : null,
     elec_valley: reading.elec_valley != null ? numberValue(reading.elec_valley) : null,
+  }
+  prices.value = {
+    water: numberValue(reading.water_price),
+    elec: numberValue(reading.elec_price),
+    gas: numberValue(reading.gas_price),
+    elec_peak: numberValue(reading.elec_peak_price),
+    elec_valley: numberValue(reading.elec_valley_price),
   }
   form.value.auto_calc_fees = false
   readingError.value = ''
@@ -425,20 +443,21 @@ const meterRows = computed<MeterRow[]>(() => {
       key: 'water', label: '水表', unit: '吨', priceUnit: reading.water_mode === 'monthly' ? '月' : '吨',
       last: numberValue(reading.water_last), now: numberValue(form.value.final_reading.water),
       usage: readingUsage(numberValue(reading.water_last), numberValue(form.value.final_reading.water)),
-      price: reading.water_price == null ? null : numberValue(reading.water_price),
+      price: prices.value.water, priceEditable: true,
     },
     {
       key: 'elec', label: '电表', unit: '度', priceUnit: '度',
       last: numberValue(reading.elec_last), now: elecTotal.value,
       usage: readingUsage(numberValue(reading.elec_last), elecTotal.value),
-      price: hasTOU.value ? null : (reading.elec_price == null ? null : numberValue(reading.elec_price)),
+      price: hasTOU.value ? null : prices.value.elec,
+      priceEditable: !hasTOU.value,
       readonly: hasTOU.value, tou: hasTOU.value,
     },
     {
       key: 'gas', label: '燃气表', unit: '方', priceUnit: '方',
       last: numberValue(reading.gas_last), now: numberValue(form.value.final_reading.gas),
       usage: readingUsage(numberValue(reading.gas_last), numberValue(form.value.final_reading.gas)),
-      price: reading.gas_price == null ? null : numberValue(reading.gas_price),
+      price: prices.value.gas, priceEditable: true,
     },
   ]
   if (hasTOU.value) {
@@ -447,13 +466,13 @@ const meterRows = computed<MeterRow[]>(() => {
         key: 'elec_peak', label: '电表（峰）', unit: '度', priceUnit: '度',
         last: numberValue(reading.elec_peak_last), now: numberValue(form.value.final_reading.elec_peak),
         usage: readingUsage(numberValue(reading.elec_peak_last), numberValue(form.value.final_reading.elec_peak)),
-        price: reading.elec_peak_price == null ? null : numberValue(reading.elec_peak_price),
+        price: prices.value.elec_peak, priceEditable: true,
       },
       {
         key: 'elec_valley', label: '电表（谷）', unit: '度', priceUnit: '度',
         last: numberValue(reading.elec_valley_last), now: numberValue(form.value.final_reading.elec_valley),
         usage: readingUsage(numberValue(reading.elec_valley_last), numberValue(form.value.final_reading.elec_valley)),
-        price: reading.elec_valley_price == null ? null : numberValue(reading.elec_valley_price),
+        price: prices.value.elec_valley, priceEditable: true,
       },
     )
   }
@@ -463,8 +482,16 @@ const meterRows = computed<MeterRow[]>(() => {
 function updateFinalReading(key: FinalReadingKey, event: Event) {
   const value = Number((event.target as HTMLInputElement).value)
   form.value.final_reading[key] = Number.isFinite(value) ? value : 0
-  if (form.value.auto_calc_fees) applyMeterFeeCalculation(false)
-  else readingError.value = ''
+  // 去掉「按末表重算」按钮后：改读数即时联动重算水电燃气费用
+  applyMeterFeeCalculation()
+}
+
+function updateMeterPrice(key: FinalReadingKey, event: Event) {
+  const raw = (event.target as HTMLInputElement).value
+  const value = raw === '' ? 0 : Number(raw)
+  prices.value[key] = Number.isFinite(value) ? value : 0
+  // 改单价同样即时联动重算
+  applyMeterFeeCalculation()
 }
 
 function validateReadings(): string {
@@ -485,14 +512,22 @@ function validateReadings(): string {
     if (!Number.isFinite(item.value) || item.value < 0) return `${item.name}不能为负数或无效数字`
     if (item.value < item.last) return `${item.name}不能低于上期读数`
   }
+  const priceRows: { name: string; value: number }[] = [
+    { name: reading.water_mode === 'monthly' ? '水费包月费' : '水费', value: prices.value.water },
+    { name: '燃气费', value: prices.value.gas },
+  ]
+  if (hasTOU.value) {
+    priceRows.push({ name: '峰时电费', value: prices.value.elec_peak }, { name: '谷时电费', value: prices.value.elec_valley })
+  } else {
+    priceRows.push({ name: '电费', value: prices.value.elec })
+  }
+  for (const item of priceRows) {
+    if (!Number.isFinite(item.value) || item.value < 0) return `${item.name}单价不能为负数或无效数字`
+  }
   return ''
 }
 
-function recalculateMeterFees() {
-  applyMeterFeeCalculation(true)
-}
-
-function applyMeterFeeCalculation(notify: boolean) {
+function applyMeterFeeCalculation() {
   const reading = preview.value?.final_reading
   if (!reading) return
   const message = validateReadings()
@@ -504,19 +539,18 @@ function applyMeterFeeCalculation(notify: boolean) {
   const elecUsage = readingUsage(numberValue(reading.elec_last), elecTotal.value)
   const gasUsage = readingUsage(numberValue(reading.gas_last), numberValue(form.value.final_reading.gas))
   form.value.water_fee = reading.water_mode === 'monthly'
-    ? round2(numberValue(reading.water_price))
-    : round2(waterUsage * numberValue(reading.water_price))
+    ? round2(prices.value.water)
+    : round2(waterUsage * prices.value.water)
   if (hasTOU.value) {
     const peakUsage = readingUsage(numberValue(reading.elec_peak_last), numberValue(form.value.final_reading.elec_peak))
     const valleyUsage = readingUsage(numberValue(reading.elec_valley_last), numberValue(form.value.final_reading.elec_valley))
-    form.value.electricity_fee = round2(peakUsage * numberValue(reading.elec_peak_price) + valleyUsage * numberValue(reading.elec_valley_price))
+    form.value.electricity_fee = round2(peakUsage * prices.value.elec_peak + valleyUsage * prices.value.elec_valley)
   } else {
-    form.value.electricity_fee = round2(elecUsage * numberValue(reading.elec_price))
+    form.value.electricity_fee = round2(elecUsage * prices.value.elec)
   }
-  form.value.gas_fee = round2(gasUsage * numberValue(reading.gas_price))
+  form.value.gas_fee = round2(gasUsage * prices.value.gas)
   form.value.auto_calc_fees = true
   readingError.value = ''
-  if (notify) toast('已按末表重算水电燃气')
 }
 
 // v-model.number 在输入框被清空时留下的是空字符串 ''，不是 0：直接 `+` 会变成
@@ -559,6 +593,12 @@ async function confirmSettlement() {
         gas: numberValue(form.value.final_reading.gas),
         elec_peak: hasTOU.value ? numberValue(form.value.final_reading.elec_peak) : null,
         elec_valley: hasTOU.value ? numberValue(form.value.final_reading.elec_valley) : null,
+        // 自定义单价随末表一起提交：服务端按同一口径复核费用并写入结算单快照
+        water_price: prices.value.water,
+        elec_price: prices.value.elec,
+        gas_price: prices.value.gas,
+        elec_peak_price: hasTOU.value ? prices.value.elec_peak : null,
+        elec_valley_price: hasTOU.value ? prices.value.elec_valley : null,
       },
     }, { params: ledgerParams() })
     if (response.data.code !== 0 || !response.data.data) {

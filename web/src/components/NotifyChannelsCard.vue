@@ -98,7 +98,7 @@
               </label>
               <label class="block">
                 <span class="text-[11px] text-muted-foreground block mb-1">发件人名称</span>
-                <input v-model="emailForm.from_name" class="input-field !py-1.5" placeholder="租房管理" />
+                <input v-model="emailForm.from_name" class="input-field !py-1.5" placeholder="宿舍管理" />
               </label>
               <label class="block">
                 <span class="text-[11px] text-muted-foreground block mb-1">SMTP 用户名</span>

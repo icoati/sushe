@@ -53,7 +53,7 @@
       <!-- 调租金：续租最常见的连带动作，留空不动 -->
       <div class="rounded-xl border border-border p-3 space-y-2">
         <label class="flex items-center gap-2 text-sm text-foreground">
-          <input v-model="changeRent" type="checkbox" class="w-4 h-4 accent-indigo-500" />
+          <input v-model="changeRent" type="checkbox" class="w-4 h-4 accent-brand-500" />
           顺便调整月租金
         </label>
         <div v-if="changeRent" class="flex items-center gap-2">

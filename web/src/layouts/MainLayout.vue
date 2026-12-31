@@ -17,14 +17,14 @@
     >
       <!-- 边距由 aside 的 padding 承担：内层 h-full + 自身 margin 会超出视口，手机上底部被顶出屏幕 -->
       <div class="h-full rounded-2xl surface flex flex-col overflow-hidden">
-        <!-- Brand -->
+        <!-- Brand：公司 logo（东光股份）+ 站点名 -->
         <div class="flex items-center gap-3 h-20 px-6 border-b border-border">
-          <div class="w-11 h-11 rounded-xl bg-brand-gradient flex items-center justify-center shadow-glow shrink-0">
-            <span class="text-white font-display font-extrabold text-lg">{{ siteInitial }}</span>
+          <div class="w-11 h-11 rounded-xl bg-white border border-border/70 flex items-center justify-center shadow-sm shrink-0 p-1.5">
+            <img src="/logo-mark.png" alt="东光股份" class="w-full h-full object-contain" />
           </div>
           <div class="min-w-0">
             <h1 class="text-base font-display font-bold text-foreground truncate">{{ authStore.siteTitle }}</h1>
-            <p class="text-xs text-muted-foreground">管理控制台</p>
+            <p class="text-xs text-muted-foreground truncate">东光股份 · 宿舍台账</p>
           </div>
         </div>
 
@@ -36,7 +36,9 @@
             v-if="showNoPermHint"
             class="mb-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2.5 text-xs leading-5 text-amber-700 dark:text-amber-200"
           >
-            当前台账「{{ ledgerStore.current?.name || '未选择' }}」没有业务权限，菜单已隐藏。请切换到「我的台账」或联系台账管理者为你勾选权限。
+            {{ SINGLE_LEDGER_MODE
+              ? '你的账号还没有开通业务权限，菜单已隐藏。请联系管理员在「项目维护」中把你的账号绑定到项目并设置级别。'
+              : `当前台账「${ledgerStore.current?.name || '未选择'}」没有业务权限，菜单已隐藏。请切换到「我的台账」或联系台账管理者为你勾选权限。` }}
           </div>
           <RouterLink
             v-for="item in visibleMainNav"
@@ -48,7 +50,7 @@
           >
             <span
               class="nav-icon"
-:class="isActive(item.to) ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground group-hover:text-brand-600 dark:group-hover:text-brand-300'"
+:class="isActive(item.to) ? 'bg-white/20 text-white' : 'bg-brand-500/10 text-brand-600 group-hover:bg-brand-500/20 dark:bg-brand-500/15 dark:text-brand-300'"
               >
                 <span v-html="item.icon" class="w-5 h-5 block"></span>
               </span>
@@ -69,7 +71,7 @@
             class="nav-link group nav-link-idle"
             @click="sidebarOpen = false"
           >
-            <span class="nav-icon bg-muted text-muted-foreground group-hover:text-brand-600 dark:group-hover:text-brand-300">
+            <span class="nav-icon bg-brand-500/10 text-brand-600 group-hover:bg-brand-500/20 dark:bg-brand-500/15 dark:text-brand-300">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
             </span>
             租客门户
@@ -90,7 +92,7 @@
               >
                 <span
                   class="nav-icon"
-                  :class="isActive(item.to) ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground group-hover:text-brand-600 dark:group-hover:text-brand-300'"
+                  :class="isActive(item.to) ? 'bg-white/20 text-white' : 'bg-brand-500/10 text-brand-600 group-hover:bg-brand-500/20 dark:bg-brand-500/15 dark:text-brand-300'"
               >
                 <span v-html="item.icon" class="w-5 h-5 block"></span>
               </span>
@@ -135,7 +137,10 @@
                 <!-- 品牌 + 版本号（窄屏：品牌名 + 版本号并排，两者都有完整位置）；
                      当前页标题（面包屑第二段）sm 起再显示 -->
                 <div class="flex items-center gap-1.5 text-sm">
-                  <RouterLink to="/admin" class="font-semibold text-foreground hover:text-brand-600 dark:hover:text-brand-300 transition-colors truncate">{{ authStore.siteTitle }}</RouterLink>
+                  <RouterLink to="/admin" class="flex items-center gap-1.5 font-semibold text-foreground hover:text-brand-600 dark:hover:text-brand-300 transition-colors min-w-0">
+                    <img src="/logo-mark.png" alt="" class="w-5 h-5 shrink-0 object-contain" />
+                    <span class="truncate">{{ authStore.siteTitle }}</span>
+                  </RouterLink>
                   <!-- 版本号：2026-12-30 用户要求去掉版本更新，只留只读的版本号 -->
                   <span v-if="versionInfo" class="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium tabular-nums bg-muted text-muted-foreground border border-border/50">{{ versionInfo }}</span>
                   <svg class="hidden sm:block w-4 h-4 text-muted-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
@@ -144,8 +149,8 @@
               </div>
             </div>
             <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
-              <!-- 台账切换器：sm 起放右组；窄屏在下面第二行整宽显示 -->
-              <div class="hidden sm:block">
+              <!-- 台账切换器：单台账模式下全公司只有一个台账，不再显示任何台账标识/切换器 -->
+              <div v-if="!SINGLE_LEDGER_MODE" class="hidden sm:block">
                 <LedgerSwitcher />
               </div>
               <UiThemeToggle />
@@ -180,8 +185,8 @@
             </div>
           </div>
 
-          <!-- 第二行（窄屏）：台账切换器整宽，当前台账名不会被挤没 -->
-          <div class="sm:hidden pb-1.5 -mt-1">
+          <!-- 第二行（窄屏）：台账切换器整宽，当前台账名不会被挤没；单台账模式不需要第二行 -->
+          <div v-if="!SINGLE_LEDGER_MODE" class="sm:hidden pb-1.5 -mt-1">
             <LedgerSwitcher fluid />
           </div>
         </div>
@@ -239,25 +244,6 @@
       </div>
     </nav>
 
-    <!-- Security question prompt -->
-    <Modal v-model="showSecurityModal" title="设置安全问题" :closable="false">
-      <div class="flex flex-col items-center text-center gap-4 py-2">
-        <div class="w-14 h-14 rounded-2xl bg-amber-400/15 text-amber-400 flex items-center justify-center">
-          <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>
-        </div>
-        <p class="text-sm text-muted-foreground leading-relaxed">
-          你尚未设置安全问题。设置后可在忘记密码时通过安全问题找回账号。
-        </p>
-        <div class="flex items-center gap-3 w-full pt-2">
-          <button @click="dismissSecurityPrompt" class="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-muted-foreground hover:bg-muted transition-colors">
-            稍后再说
-          </button>
-          <button @click="goToSecurityQuestions" class="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-brand-500 text-white hover:bg-brand-600 transition-colors">
-            去设置
-          </button>
-        </div>
-      </div>
-    </Modal>
   </div>
 </template>
 
@@ -273,11 +259,10 @@ import { getUnsettledBillCount } from '../api/rental'
 import { getPortalStatus } from '../api/tenant'
 import { getMyAdminPerms, type MyAdminPerms } from '../api/user'
 import { permScore } from '../utils/perm'
-import { moduleEnabled, BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
+import { moduleEnabled, BILLING_MODULES_ENABLED as billingEnabled, SINGLE_LEDGER_MODE } from '../utils/features'
 import { landingRouteName } from '../router'
 import { useBusinessConfigStore } from '../stores/businessConfig'
 import UiThemeToggle from '../components/ui/ThemeToggle.vue'
-import Modal from '../components/Modal.vue'
 import LedgerSwitcher from '../components/LedgerSwitcher.vue'
 
 const router = useRouter()
@@ -345,9 +330,6 @@ onMounted(async () => {
   } catch {}
   // 赞赏提示与新版本检查：仅超级管理员可见（普通管理员与普通用户都不显示）
   await authStore.init()
-  // 登录/注册是 setToken + setUser 直接进入本布局的，init 可能已在未登录态
-  // 执行过；这里补拉一次，确保新登录用户的安全问题状态也是权威值。
-  if (authStore.isAuthenticated) await authStore.refreshSecurityQuestions()
   await Promise.all([ledgerStore.ensureLoaded(), loadMyPerms(), businessConfigStore.load()])
   if (authStore.isAuthenticated && authStore.user?.role === 'user') {
     try {
@@ -390,7 +372,7 @@ watch(() => ledgerStore.selection, () => {
 })
 
 const mainNavIcons = {
-  overview: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>',
+  overview: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h5a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm9 0a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 14a1 1 0 011-1h5a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5zm9 3a1 1 0 011-1h4a1 1 0 011 1v2a1 1 0 01-1 1h-4a1 1 0 01-1-1v-2z"/></svg>',
   rooms: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>',
   tenants: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zm7 2a4 4 0 014 4v2h-4m-4-9.5a2.5 2.5 0 11-3 4.1"/></svg>',
   bills: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3"/></svg>',
@@ -417,7 +399,9 @@ const REVENUE_PAGES = new Set(['/admin/analytics', '/admin/reports'])
 const visibleMainNav = computed(() =>
   mainNav.filter((i) => (!i.module || ledgerStore.canView(i.module as ModuleKey))
     && moduleEnabled(i.module)
-    && (!billingEnabled ? !REVENUE_PAGES.has(i.to) : true)))
+    && (!billingEnabled ? !REVENUE_PAGES.has(i.to) : true)
+    // 项目维护（含项目成员权限绑定）仅超级管理员可见
+    && (!(i as { superOnly?: boolean }).superOnly || authStore.isSuperAdmin)))
 const visibleMobileNav = computed(() =>
   mobileNav.filter((i) => ledgerStore.canView(i.module as ModuleKey) && moduleEnabled(i.module)))
 
@@ -427,9 +411,9 @@ const showNoPermHint = computed(() =>
   ledgerStore.canRead && permScore(ledgerStore.currentPerms) === 0)
 
 const mainNav = [
-  { to: '/admin', label: '总览', module: 'analytics', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>' },
+  { to: '/admin', label: '总览', module: 'analytics', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h5a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm9 0a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 14a1 1 0 011-1h5a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5zm9 3a1 1 0 011-1h4a1 1 0 011 1v2a1 1 0 01-1 1h-4a1 1 0 01-1-1v-2z"/></svg>' },
   { to: '/admin/rooms', label: '宿舍房源', module: 'rooms', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>' },
-  { to: '/admin/dorm', label: '床位与费用', module: 'rooms', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v11a2 2 0 002 2h14a2 2 0 002-2V7M3 7l2-4h14l2 4M3 7h18M8 11h8M8 15h5"/></svg>' },
+  { to: '/admin/projects', label: '项目维护', module: 'rooms', superOnly: true, icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>' },
   { to: '/admin/tenants', label: '住宿员工', module: 'tenants', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zm7 2a4 4 0 014 4v2h-4m-4-9.5a2.5 2.5 0 11-3 4.1"/></svg>' },
   { to: '/admin/meters', module: 'meters', label: '抄表记录', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>' },
   { to: '/admin/bills', module: 'bills', label: '抄表账单', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3"/></svg>' },
@@ -438,7 +422,6 @@ const mainNav = [
   { to: '/admin/analytics', module: 'analytics', label: '统计分析', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>' },
   { to: '/admin/reports', module: 'analytics', label: '统计报表', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-4M13 17V7M17 17v-6M4 5h16v15H4z"/></svg>' },
   { to: '/admin/profile', label: '个人资料', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>' },
-  { to: '/admin/settings', label: '偏好设置', icon: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/></svg>' },
 ]
 
 const adminNav = [
@@ -455,7 +438,7 @@ const visibleAdminNav = computed(() =>
 const titleMap: Record<string, string> = {
   '/admin': '总览',
   '/admin/rooms': '宿舍房源',
-  '/admin/dorm': '床位与费用',
+  '/admin/projects': '项目维护',
   '/admin/tenants': '住宿员工',
   '/admin/bills': '抄表账单',
   '/admin/bill-templates': '账单模板',
@@ -464,7 +447,6 @@ const titleMap: Record<string, string> = {
   '/admin/analytics': '统计分析',
   '/admin/reports': '统计报表',
   '/admin/profile': '个人资料',
-  '/admin/settings': '偏好设置',
   '/admin/users': '用户管理',
   '/admin/configs': '系统配置',
   '/admin/business-configs': '业务配置',
@@ -477,7 +459,6 @@ const currentTitle = computed(() => {
   if (/^\/admin\/bill-templates(\/|$)/.test(route.path)) return '账单模板'
   return titleMap[route.path] || authStore.siteTitle
 })
-const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUpperCase())
 const userInitial = computed(() => (authStore.user?.username || 'U').charAt(0).toUpperCase())
 
 function isActive(to: string) {
@@ -496,29 +477,6 @@ function handleLogout() {
   ledgerStore.reset()
   businessConfigStore.reset()
   router.push('/login')
-}
-
-const showSecurityModal = ref(false)
-
-watch(
-  () => authStore.isAuthenticated && !authStore.hasSecurityQuestions && !authStore.securityPromptDismissed,
-  (shouldShow) => {
-    // 状态纠正为“已设置”时也要主动关弹窗；否则个人资料页刷新到已设置后，
-    // 返回总览仍会被上一次打开的模态框盖住。
-    showSecurityModal.value = shouldShow
-  },
-  { immediate: true }
-)
-
-function goToSecurityQuestions() {
-  showSecurityModal.value = false
-  authStore.dismissSecurityPrompt()
-  router.push('/admin/profile')
-}
-
-function dismissSecurityPrompt() {
-  showSecurityModal.value = false
-  authStore.dismissSecurityPrompt()
 }
 
 function onClickOutside(e: MouseEvent) {
@@ -592,33 +550,33 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onHeaderScroll))
   height: 44rem;
   top: -16rem;
   left: -12rem;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.18) 0%, rgba(99, 102, 241, 0) 65%);
+  background: radial-gradient(circle, rgba(232, 100, 16, 0.16) 0%, rgba(232, 100, 16, 0) 65%);
 }
 .glow-2 {
   width: 40rem;
   height: 40rem;
   top: -10rem;
   right: -14rem;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.14) 0%, rgba(168, 85, 247, 0) 65%);
+  background: radial-gradient(circle, rgba(245, 163, 40, 0.13) 0%, rgba(245, 163, 40, 0) 65%);
 }
 .glow-3 {
   width: 38rem;
   height: 38rem;
   bottom: -18rem;
   left: 28%;
-  background: radial-gradient(circle, rgba(34, 211, 238, 0.1) 0%, rgba(34, 211, 238, 0) 65%);
+  background: radial-gradient(circle, rgba(204, 79, 12, 0.09) 0%, rgba(204, 79, 12, 0) 65%);
 }
 .app-grid {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(99, 102, 241, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(99, 102, 241, 0.04) 1px, transparent 1px);
+    linear-gradient(rgba(232, 100, 16, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(232, 100, 16, 0.045) 1px, transparent 1px);
   background-size: 60px 60px;
   -webkit-mask: radial-gradient(circle at 50% 0%, #000 0%, transparent 70%);
   mask: radial-gradient(circle at 50% 0%, #000 0%, transparent 70%);
 }
-.dark .glow-1 { background: radial-gradient(circle, rgba(99, 102, 241, 0.3) 0%, rgba(99, 102, 241, 0) 65%); }
-.dark .glow-2 { background: radial-gradient(circle, rgba(168, 85, 247, 0.24) 0%, rgba(168, 85, 247, 0) 65%); }
-.dark .glow-3 { background: radial-gradient(circle, rgba(34, 211, 238, 0.16) 0%, rgba(34, 211, 238, 0) 65%); }
+.dark .glow-1 { background: radial-gradient(circle, rgba(232, 100, 16, 0.26) 0%, rgba(232, 100, 16, 0) 65%); }
+.dark .glow-2 { background: radial-gradient(circle, rgba(245, 163, 40, 0.2) 0%, rgba(245, 163, 40, 0) 65%); }
+.dark .glow-3 { background: radial-gradient(circle, rgba(204, 79, 12, 0.16) 0%, rgba(204, 79, 12, 0) 65%); }
 </style>

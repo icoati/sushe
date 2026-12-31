@@ -30,7 +30,7 @@
           </div>
 
           <div v-if="a.notes" class="text-[11px] text-muted-foreground">备注：{{ a.notes }}</div>
-          <div v-if="referralText(a.referral_mode || '', a.referral_value || 0, a.default_rent || 0)" class="text-[11px] text-amber-600 dark:text-amber-300">
+          <div v-if="REFERRAL_ENABLED && referralText(a.referral_mode || '', a.referral_value || 0, a.default_rent || 0)" class="text-[11px] text-amber-600 dark:text-amber-300">
             登记人挂了 {{ referralText(a.referral_mode || '', a.referral_value || 0, a.default_rent || 0) }}（审核通过后写入房源）
           </div>
           <div v-if="a.tenant_name" class="text-[11px] text-muted-foreground">
@@ -106,6 +106,7 @@ import {
   fmtMoney, type RoomApplication,
 } from '../api/rental'
 import { referralText } from '../utils/referral'
+import { REFERRAL_ENABLED } from '../utils/features'
 
 // 待审房源队列（村委/中介场景）：村民免登录提交的房屋在这里核对、通过即建入台账。
 const props = defineProps<{ modelValue: boolean }>()

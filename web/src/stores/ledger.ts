@@ -17,7 +17,7 @@ import type { ModuleKey, ModulePerm, ModulePerms } from '../api/rental'
 import { useAuthStore } from './auth'
 import { SK } from '../utils/storage-keys'
 import { PERM_RANK, levelLabelOf } from '../utils/perm'
-import { moduleEnabled } from '../utils/features'
+import { moduleEnabled, SINGLE_LEDGER_MODE } from '../utils/features'
 
 /** 从 localStorage 读上次选择的台账；读不到或不可解析时返回空串。 */
 function readStored(): string {
@@ -161,7 +161,16 @@ export const useLedgerStore = defineStore('ledger', () => {
       try {
         const res = await getMyLedgers()
         if (res.data?.code === 0) {
-          ledgers.value = Array.isArray(res.data.data) ? res.data.data : []
+          const raw = Array.isArray(res.data.data) ? res.data.data : []
+          // 单台账模式：后端只返回唯一默认台账；这里再收敛一次，确保前端
+          // 任何派生状态（activeLedgers / pendingInvites / canRead）都不会
+          // 残留个人台账或待接受邀请。
+          if (SINGLE_LEDGER_MODE) {
+            const main = raw.find((l) => l.status === 'active' && l.kind === 'shared')
+            ledgers.value = main ? [main] : raw.slice(0, 1)
+          } else {
+            ledgers.value = raw
+          }
           normalizeSelection()
         }
       } catch {
@@ -185,7 +194,7 @@ export const useLedgerStore = defineStore('ledger', () => {
    * （MainLayout 把 RouterView 的 key 绑到了 selection 上，会整体重挂载）。
    */
   function switchLedger(id: number | string | null) {
-    if (id === null) return
+    if (id === null || SINGLE_LEDGER_MODE) return
     const next = String(id)
     if (next === selection.value) return
     selection.value = next

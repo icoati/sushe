@@ -998,3 +998,72 @@ func TestCheckoutMeterReadingLegacyJSONCompatibility(t *testing.T) {
 		t.Fatalf("legacy JSON unexpectedly gained baseline fields: %+v", reading)
 	}
 }
+
+// TestCheckoutSettlementCustomUnitPrices 退租结算自定义水/电/燃气单价：
+// 确认时按自定义单价重算费用并写入结算快照；负数单价被拒绝。
+func TestCheckoutSettlementCustomUnitPrices(t *testing.T) {
+	env := setupEnv(t)
+	roomID := env.seedRoom("CS-PRICE", 1000, 0)
+	var room Room
+	if err := env.db.First(&room, roomID).Error; err != nil {
+		t.Fatal(err)
+	}
+	room.InitialWater, room.InitialElec, room.InitialGas = 10, 100, 5
+	if err := env.db.Save(&room).Error; err != nil {
+		t.Fatal(err)
+	}
+	tenantID := createCheckoutTestTenant(t, env, roomID, "自定义单价租户", 1000)
+
+	bill := Bill{
+		UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomID,
+		Period: "2026-11", RoomNo: "CS-PRICE", TenantName: "自定义单价租户",
+		WaterLast: 20, WaterNow: 30, ElecLast: 200, ElecNow: 300, GasLast: 10, GasNow: 20,
+		WaterMode: waterModeMeter, WaterPrice: 5, ElecPrice: 1.2, GasPrice: 3.5,
+		TotalAmount: 100, Payable: 100, PaidAmount: 100, Status: billStatusPaid,
+	}
+	if err := env.db.Create(&bill).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	confirmPath := fmt.Sprintf("/api/rental/tenants/%d/checkout-settlement/confirm", tenantID)
+	// 负数单价应被拒绝（事务回滚，不生成结算单）
+	w := env.do(http.MethodPost, confirmPath, map[string]interface{}{
+		"move_out_date": "2026-11-30", "deposit_received": 1000,
+		"water_fee": 0, "electricity_fee": 0, "gas_fee": 0, "auto_calc_fees": true,
+		"final_reading": map[string]interface{}{
+			"water": 35, "elec": 320, "gas": 25,
+			"water_price": -1, "elec_price": 2, "gas_price": 4,
+		},
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("negative price confirm = %d %s, want 400", w.Code, w.Body.String())
+	}
+
+	// 自定义单价：水 7 元/吨、电 2 元/度、燃气 4 元/方
+	// 用量：水 15 吨 → 105；电 120 度 → 240；燃气 15 方 → 60；合计 405
+	w = env.do(http.MethodPost, confirmPath, map[string]interface{}{
+		"move_out_date": "2026-11-30", "deposit_received": 1000,
+		"water_fee": 999, "electricity_fee": 999, "gas_fee": 999, "auto_calc_fees": true,
+		"final_reading": map[string]interface{}{
+			"water": 35, "elec": 320, "gas": 25,
+			"water_price": 7, "elec_price": 2, "gas_price": 4,
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("confirm custom price: %d %s", w.Code, w.Body.String())
+	}
+	var settlement CheckoutSettlement
+	if err := env.db.First(&settlement, uint(num(field(t, decodeBody(t, w), "data", "settlement", "id")))).Error; err != nil {
+		t.Fatal(err)
+	}
+	if settlement.WaterFee != 105 || settlement.ElectricityFee != 240 || settlement.GasFee != 60 {
+		t.Fatalf("custom-price fees = water %v / elec %v / gas %v, want 105/240/60", settlement.WaterFee, settlement.ElectricityFee, settlement.GasFee)
+	}
+	if settlement.ChargesTotal != 405 || settlement.RefundAmount != 595 {
+		t.Fatalf("settlement totals = charges %v refund %v, want 405/595", settlement.ChargesTotal, settlement.RefundAmount)
+	}
+	stored := settlement.FinalReading
+	if checkoutFloatValue(stored.WaterPrice) != 7 || checkoutFloatValue(stored.ElecPrice) != 2 || checkoutFloatValue(stored.GasPrice) != 4 {
+		t.Fatalf("stored prices = water %v / elec %v / gas %v, want 7/2/4", checkoutFloatValue(stored.WaterPrice), checkoutFloatValue(stored.ElecPrice), checkoutFloatValue(stored.GasPrice))
+	}
+}

@@ -140,8 +140,16 @@ func init() {
 		if userRole(db, userID) == user.RoleTenant {
 			return nil
 		}
-		_, err := ensurePersonalLedger(db, userID)
-		return err
+		// 个人台账仍保留（单台账模式关闭时可直接退回多台账模型），
+		// 但单台账模式下新账号会同时自动加入唯一的默认台账、且默认无业务权限。
+		if _, err := ensurePersonalLedger(db, userID); err != nil {
+			return err
+		}
+		if SingleLedgerMode {
+			_, err := ensureSingleLedgerMember(db, userID)
+			return err
+		}
+		return nil
 	})
 }
 
@@ -713,6 +721,32 @@ func visibleLedgerIDs(c *gin.Context) []uint {
 func resolveLedger(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
+
+		// 单台账模式：无论前端带什么 ledger_id（含旧的个人台账缓存），业务数据
+		// 一律锁定默认台账；新账号自动成为其正式成员（权限为空，待管理员授权）。
+		if SingleLedgerMode {
+			l, err := bootstrapDefaultLedger(db)
+			if err != nil {
+				response.ErrorInternal(c, "初始化默认台账失败")
+				c.Abort()
+				return
+			}
+			if _, err := ensureSingleLedgerMember(db, userID); err != nil {
+				response.ErrorInternal(c, "确认台账归属失败")
+				c.Abort()
+				return
+			}
+			if activeMemberOf(db, userID, l.ID) == nil {
+				response.ErrorForbidden(c, "没有该台账的访问权限")
+				c.Abort()
+				return
+			}
+			c.Set(ledgerIDKey, l.ID)
+			c.Set(ledgerIDsKey, []uint{l.ID})
+			c.Set(ledgerExplicitKey, true)
+			c.Next()
+			return
+		}
 
 		if raw := strings.TrimSpace(c.Query("ledger_id")); raw != "" {
 			ledgerID, valid := parseLedgerID(raw)

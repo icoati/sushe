@@ -51,8 +51,9 @@ export default {
         glow: '0 0 0 1px rgb(var(--color-brand-500) / 0.1), 0 8px 24px -6px rgb(var(--color-brand-500) / 0.35)',
       },
       backgroundImage: {
+        // 品牌渐变对齐公司 logo：深橙 → 标准橙 → 亮橙（白字对比度足够）
         'brand-gradient':
-          'linear-gradient(135deg, rgb(var(--color-brand-500)) 0%, rgb(var(--color-brand-400)) 50%, rgb(var(--color-brand-300)) 100%)',
+          'linear-gradient(135deg, rgb(var(--color-brand-700)) 0%, rgb(var(--color-brand-600)) 38%, rgb(var(--color-brand-500)) 78%, rgb(var(--color-brand-400)) 100%)',
       },
       keyframes: {
         'fade-in': {

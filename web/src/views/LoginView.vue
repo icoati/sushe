@@ -38,12 +38,12 @@
     <Teleport to="body">
       <transition enter-active-class="transition duration-200" enter-from-class="opacity-0" leave-active-class="transition duration-150" leave-to-class="opacity-0">
         <div v-if="showFnOSConfirm" class="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 px-4 backdrop-blur-sm" @click.self="closeFnOSConfirm">
-          <section role="dialog" aria-modal="true" aria-labelledby="fnos-confirm-title" class="w-full max-w-md rounded-2xl sm:rounded-3xl border border-white/15 bg-[#171827] p-5 text-white shadow-2xl sm:p-8">
-            <div class="mx-auto flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-brand-500 to-violet-500 text-xl sm:text-2xl font-bold shadow-lg shadow-brand-500/25">
+          <section role="dialog" aria-modal="true" aria-labelledby="fnos-confirm-title" class="w-full max-w-md rounded-2xl sm:rounded-3xl border border-white/15 bg-[#1a1410] p-5 text-white shadow-2xl sm:p-8">
+            <div class="mx-auto flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-xl sm:rounded-2xl bg-brand-gradient text-xl sm:text-2xl font-bold shadow-lg shadow-brand-500/25">
               {{ fnosConfirmUsername.slice(0, 1) || '飞' }}
             </div>
             <h2 id="fnos-confirm-title" class="mt-3 sm:mt-5 text-center text-lg sm:text-2xl font-bold">确认使用飞牛 NAS 登录</h2>
-            <p class="mt-1.5 sm:mt-2 text-center text-xs sm:text-sm leading-5 sm:leading-6 text-white/65">“租房管理”正在请求使用下面的飞牛 NAS 账号登录</p>
+            <p class="mt-1.5 sm:mt-2 text-center text-xs sm:text-sm leading-5 sm:leading-6 text-white/65">“宿舍管理”正在请求使用下面的飞牛 NAS 账号登录</p>
             <div class="mt-4 sm:mt-6 flex items-center justify-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 sm:py-4">
               <span class="flex h-10 w-10 items-center justify-center rounded-full bg-brand-400/25 font-semibold text-brand-100">{{ fnosConfirmUsername.slice(0, 1) || '飞' }}</span>
               <span class="font-semibold">{{ fnosConfirmUsername || '当前飞牛 NAS 用户' }}</span>

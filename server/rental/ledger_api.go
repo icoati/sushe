@@ -248,6 +248,33 @@ func setupLedgerAuthRoutes(api *gin.RouterGroup, db *gorm.DB) {
 func handleMyLedgers(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
+		if SingleLedgerMode {
+			// 单台账模式：只暴露唯一的默认台账，隐藏个人台账与邀请流程。
+			l, err := ensureSingleLedgerMember(db, userID)
+			if err != nil {
+				response.ErrorInternal(c, "查询台账失败")
+				return
+			}
+			if l == nil {
+				response.Success(c, []LedgerView{})
+				return
+			}
+			views, err := visibleLedgers(db, userID)
+			if err != nil {
+				response.ErrorInternal(c, "查询台账失败")
+				return
+			}
+			out := make([]LedgerView, 0, 1)
+			for _, v := range views {
+				if v.ID == l.ID {
+					v.Name = DefaultLedgerName
+					out = append(out, v)
+					break
+				}
+			}
+			response.Success(c, out)
+			return
+		}
 		views, err := visibleLedgers(db, userID)
 		if err != nil {
 			response.ErrorInternal(c, "查询台账失败")
@@ -408,7 +435,7 @@ func handleLedgerCreate(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerUpdate(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -453,7 +480,7 @@ func handleLedgerUpdate(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerShare(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -538,7 +565,7 @@ func setupLedgerInviteAuthRoutes(api *gin.RouterGroup, db *gorm.DB) {
 func handleLedgerInviteLink(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -649,7 +676,7 @@ func handleLedgerInviteAccept(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerUnshare(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -687,7 +714,7 @@ func handleLedgerUnshare(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerDeletePreview(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -711,7 +738,7 @@ func handleLedgerDeletePreview(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerDelete(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -842,7 +869,7 @@ func memberStatusLabel(status string) string {
 func handleLedgerMembers(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -852,7 +879,7 @@ func handleLedgerMembers(db *gorm.DB) gin.HandlerFunc {
 		}
 		owner := isLedgerOwner(db, userID, ledgerID)
 		q := db.Model(&LedgerMember{}).Where("org_id = ?", ledgerID)
-		if !owner {
+		if !canManageLedger(db, userID, ledgerID) {
 			q = q.Where("status = ?", MemberStatusActive)
 		}
 		var rows []LedgerMember
@@ -889,7 +916,7 @@ func handleLedgerMembers(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerProjects(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -917,6 +944,14 @@ func handleLedgerProjects(db *gorm.DB) gin.HandlerFunc {
 		for _, p := range roomProjects {
 			collect(p)
 		}
+		// 项目维护里已建、但还没挂房源的项目也要能提前授权。
+		if db.Migrator().HasTable("projects") {
+			var dictProjects []string
+			db.Model(&Project{}).Where("org_id = ?", ledgerID).Pluck("name", &dictProjects)
+			for _, p := range dictProjects {
+				collect(p)
+			}
+		}
 		sort.Strings(out)
 		response.Success(c, map[string]interface{}{"projects": out})
 	}
@@ -927,11 +962,11 @@ func handleLedgerProjects(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerMemberAdd(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
-		if !isLedgerOwner(db, userID, ledgerID) {
+		if !canManageLedger(db, userID, ledgerID) {
 			response.ErrorForbidden(c, "只有台账管理者能邀请成员")
 			return
 		}
@@ -964,7 +999,15 @@ func handleLedgerMemberAdd(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "该账号已被禁用，无法加入台账")
 			return
 		}
-		perms, err := marshalPerms(defaultMemberPerms())
+		// 单台账模式：管理员在「用户管理」里直接把账号加入唯一台账，无需对方
+		// 接受邀请；新成员默认无权限，由管理员当场勾选。
+		status := MemberStatusPending
+		memberPerms := defaultMemberPerms()
+		if SingleLedgerMode {
+			status = MemberStatusActive
+			memberPerms = ModulePerms{}
+		}
+		perms, err := marshalPerms(memberPerms)
 		if err != nil {
 			response.ErrorInternal(c, "邀请失败")
 			return
@@ -983,20 +1026,20 @@ func handleLedgerMemberAdd(db *gorm.DB) gin.HandlerFunc {
 			if err := db.Model(&LedgerMember{}).
 				Where("org_id = ? AND user_id = ?", ledgerID, u.ID).
 				Updates(map[string]interface{}{
-					"status": MemberStatusPending, "perms": perms,
+					"status": status, "perms": perms,
 				}).Error; err != nil {
 				response.ErrorInternal(c, "邀请失败")
 				return
 			}
 		} else if err := db.Create(&LedgerMember{
 			LedgerID: ledgerID, UserID: u.ID,
-			Role: MemberRoleMember, Status: MemberStatusPending, Perms: perms,
+			Role: MemberRoleMember, Status: status, Perms: perms,
 		}).Error; err != nil {
 			response.ErrorInternal(c, "邀请失败")
 			return
 		}
 		audit.Log(db, c, "rental_ledger_member_invite", "ledger", ledgerID, "邀请成员 "+u.Username)
-		response.Success(c, map[string]interface{}{"user_id": u.ID, "username": u.Username, "status": MemberStatusPending})
+		response.Success(c, map[string]interface{}{"user_id": u.ID, "username": u.Username, "status": status})
 	}
 }
 
@@ -1005,11 +1048,11 @@ func handleLedgerMemberAdd(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerMemberUpdate(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
-		if !isLedgerOwner(db, userID, ledgerID) {
+		if !canManageLedger(db, userID, ledgerID) {
 			response.ErrorForbidden(c, "只有台账管理者能设置成员权限")
 			return
 		}
@@ -1074,7 +1117,7 @@ func handleLedgerMemberUpdate(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerMemberRemove(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -1092,9 +1135,9 @@ func handleLedgerMemberRemove(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "个人台账不能退出")
 			return
 		}
-		owner := isLedgerOwner(db, userID, ledgerID)
+		manager := canManageLedger(db, userID, ledgerID)
 		leaving := uint(targetID) == userID
-		if !owner && !leaving {
+		if !manager && !leaving {
 			response.ErrorForbidden(c, "只有台账管理者能移除其他成员")
 			return
 		}
@@ -1134,7 +1177,7 @@ func handleLedgerMemberRemove(db *gorm.DB) gin.HandlerFunc {
 func handleRespondInvitation(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -1350,7 +1393,7 @@ type ledgerSettingsResponse struct {
 // handleLedgerSettingsGet 读某台账的生效租房设置（该台账正式成员可读）。
 func handleLedgerSettingsGet(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -1367,7 +1410,7 @@ func handleLedgerSettingsGet(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerSettingsSet(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -1411,7 +1454,7 @@ func handleLedgerSettingsSet(db *gorm.DB) gin.HandlerFunc {
 func handleLedgerSettingsReset(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		ledgerID, ok := parseLedgerIDParam(c)
+		ledgerID, ok := parseLedgerIDParam(db, c)
 		if !ok {
 			return
 		}
@@ -1440,7 +1483,13 @@ func parseUserIDParam(raw string) (uint, bool) {
 }
 
 // parseLedgerIDParam 解析 :id 路径参数。
-func parseLedgerIDParam(c *gin.Context) (uint, bool) {
+// 单台账模式下一律落到默认台账，避免请求里残留旧台账 id 造成串台。
+func parseLedgerIDParam(db *gorm.DB, c *gin.Context) (uint, bool) {
+	if SingleLedgerMode {
+		if l := defaultLedger(db); l != nil {
+			return l.ID, true
+		}
+	}
 	raw := strings.TrimSpace(c.Param("id"))
 	ledgerID, valid := parseLedgerID(raw)
 	if !valid {

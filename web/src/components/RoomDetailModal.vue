@@ -190,7 +190,7 @@ import RoomPhotoSection from './RoomPhotoSection.vue'
 import TenantDepositPhotos from './TenantDepositPhotos.vue'
 import { genderLabel } from '../utils/id-card'
 import { roomReferralText } from '../utils/referral'
-import { BILLING_MODULES_ENABLED as billingEnabled } from '../utils/features'
+import { BILLING_MODULES_ENABLED as billingEnabled, REFERRAL_ENABLED } from '../utils/features'
 import { useLedgerStore } from '../stores/ledger'
 import { toast } from '../utils/toast'
 import { defaultBilling, fetchBillingDefaults, numText, roomBillingSummary, type BillingDefaults } from '../utils/billing'
@@ -291,7 +291,7 @@ const roomFacts = computed(() => {
     // 房东信息与介绍费都只在有值时才显示（选填字段不留空行）
     ...(r.landlord_name ? [{ label: '房东', value: r.landlord_name }] : []),
     ...(r.landlord_phone ? [{ label: '联系电话', value: r.landlord_phone }] : []),
-    ...(roomReferralText(r) ? [{ label: '介绍费', value: roomReferralText(r) }] : []),
+    ...(REFERRAL_ENABLED && roomReferralText(r) ? [{ label: '介绍费', value: roomReferralText(r) }] : []),
     // 抄表底数按启用的表种拼（关掉的表不占位，标签也跟着变短）
     ...(billingEnabled && initialReadingsText(r) ? [{ label: `抄表底数（${initialReadingsLabel}）`, value: initialReadingsText(r) }] : []),
   ]

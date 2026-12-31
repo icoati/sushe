@@ -176,7 +176,7 @@ type Room struct {
 	//   DistanceKM 距项目距离（km，原表「距项目距离」列，文本 → 数值）
 	//   CommuteMinutes / CommuteNote 通勤时间与方式说明
 	//   BedCapacity 床位容量（原表「合计床位」列）
-	//   Branch 分公司（公司宿舍场景：一本账里可能有多家分公司，如 食品/保安）
+	//   Branch 公司（公司宿舍场景：一本账里可能有多家公司，如 食品/保安）
 	Branch            string  `gorm:"size:64;index" json:"branch"`
 	Region            string  `gorm:"size:64;index" json:"region"`
 	Project           string  `gorm:"size:128;index" json:"project"`
@@ -1004,6 +1004,9 @@ func init() {
 			configsAdmin := admin.Group("")
 			configsAdmin.Use(user.RequireAdminPerm(db, user.AdminPermConfigs))
 			setupLedgerAdminRoutes(usersAdmin, db)
+			// 项目维护 / 用户管理 的批量导入与模板下载（2026-12-31）。
+			setupProjectImportAdminRoutes(usersAdmin, db)
+			setupUserImportAdminRoutes(usersAdmin, db)
 			setupBackupUploadRoutes(backupAdmin, db)
 			setupBusinessConfigAdminRoutes(configsAdmin, db)
 			// 备份发邮件（Gitee issue IKW41H 需求 8）：把备份当附件发到管理员已绑定邮箱。
@@ -1052,6 +1055,7 @@ func setupRoutes(api *gin.RouterGroup, db *gorm.DB) {
 
 	setupLedgerAuthRoutes(scoped, db)
 	setupRoomRoutes(scoped, db)
+	setupProjectRoutes(scoped, db)
 	setupRoomMoveRoutes(scoped, db)
 	setupRoomPhotoRoutes(scoped, db)
 	setupRoomApplicationRoutes(scoped, db)

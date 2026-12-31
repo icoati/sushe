@@ -24,14 +24,31 @@
       <span class="text-[11px]">（如需调整请联系台账管理者）</span>
     </div>
 
+    <!-- 页内页签（2026-12-31 用户要求）：床位与费用并入宿舍房源，不再单独占侧栏入口 -->
+    <div class="flex items-center gap-1.5 mb-3">
+      <button
+        type="button"
+        class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors"
+        :class="pageTab === 'rooms' ? 'bg-brand-500 text-white' : 'text-muted-foreground hover:bg-muted'"
+        @click="setPageTab('rooms')"
+      >房源列表</button>
+      <button
+        type="button"
+        class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors"
+        :class="pageTab === 'dorm' ? 'bg-brand-500 text-white' : 'text-muted-foreground hover:bg-muted'"
+        @click="setPageTab('dorm')"
+      >床位与费用</button>
+    </div>
+
         <!-- 筛选：桌面平铺，手机收成一行摘要 -->
+    <template v-if="pageTab === 'rooms'">
     <FilterPanel ref="filterRef" :summary="roomsFilterSummary" :active-count="roomsFilterCount">
       <div class="flex flex-wrap items-center gap-3">
         <input v-model="keyword" class="input-field flex-1 min-w-[200px] !py-2" placeholder="搜索房号 / 区域 / 标签 / 租户…" @keyup.enter="applyFilters" />
-        <!-- 筛选顺序（2026-12-30 用户要求）：搜索框 → 分公司 → 区域 → 项目 → 类型 → 状态 → 标签；
+        <!-- 筛选顺序（2026-12-30 用户要求）：搜索框 → 公司 → 区域 → 项目 → 类型 → 状态 → 标签；
              原「区域/楼栋/单元/楼层/房源」级联筛选已去掉 -->
-        <select v-model="filterBranch" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="分公司筛选">
-          <option value="">全部分公司</option>
+        <select v-model="filterBranch" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="公司筛选">
+          <option value="">全部公司</option>
           <option v-for="b in branchOptions" :key="b" :value="b">{{ b }}</option>
         </select>
         <select v-model="filterRegion" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="宿舍区域筛选">
@@ -198,9 +215,9 @@
                   <span class="badge ml-1.5 !px-1.5 !py-0.5 text-[11px] font-normal bg-muted text-muted-foreground">{{ houseTypeLabel(houseTypeOf(r)) }}</span>
                   <span v-if="locationSub(r)" class="ml-1.5">{{ locationSub(r) }}</span>
                 </div>
-                <div v-if="r.tags?.length || roomReferralText(r) || r.landlord_name" class="flex flex-wrap gap-1 mt-1">
+                <div v-if="r.tags?.length || (REFERRAL_ENABLED && roomReferralText(r)) || r.landlord_name" class="flex flex-wrap gap-1 mt-1">
                   <span v-for="t in r.tags" :key="t" class="badge !px-1.5 !py-0.5 text-[11px] bg-brand-500/10 text-brand-600 dark:text-brand-300">{{ t }}</span>
-                  <span v-if="roomReferralText(r)" class="badge !px-1.5 !py-0.5 text-[11px] bg-amber-500/10 text-amber-600 dark:text-amber-300">{{ roomReferralText(r) }}</span>
+                  <span v-if="REFERRAL_ENABLED && roomReferralText(r)" class="badge !px-1.5 !py-0.5 text-[11px] bg-amber-500/10 text-amber-600 dark:text-amber-300">{{ roomReferralText(r) }}</span>
                 <span v-if="r.landlord_name" class="badge !px-1.5 !py-0.5 text-[11px] bg-muted text-muted-foreground">房东 {{ r.landlord_name }}</span>
                 </div>
               </td>
@@ -250,7 +267,7 @@
                 <button class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openDetail(r)">详情</button>
                 <button v-if="selfServiceEnabled && ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openApplyLink(r)">登记链接</button>
                 <button v-if="ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openEdit(r)">编辑</button>
-                <button v-if="ledgerStore.canFull('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openMove(r)">移动</button>
+                <button v-if="!SINGLE_LEDGER_MODE && ledgerStore.canFull('rooms')" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="openMove(r)">移动</button>
                 <button v-if="ledgerStore.canFull('rooms') && r.has_bills && !r.archived" class="text-brand-600 dark:text-brand-300 hover:underline mr-3" @click="archive(r)">归档</button>
                 <button v-if="ledgerStore.canFull('rooms') && !r.has_bills && !r.archived" class="text-destructive hover:underline mr-3" @click="remove(r)">删除</button>
                 <button v-if="ledgerStore.canFull('rooms') && r.archived" class="text-brand-600 dark:text-brand-300 hover:underline" @click="restore(r)">恢复</button>
@@ -282,9 +299,9 @@
               <div v-if="r.building || r.unit || r.floor" class="text-[11px] text-muted-foreground">
                 楼栋 {{ r.building || '—' }} · 单元 {{ r.unit || '—' }} · 楼层 {{ r.floor || '—' }}
               </div>
-              <div v-if="r.tags?.length || roomReferralText(r) || r.landlord_name" class="flex flex-wrap gap-1 mt-1">
+              <div v-if="r.tags?.length || (REFERRAL_ENABLED && roomReferralText(r)) || r.landlord_name" class="flex flex-wrap gap-1 mt-1">
                 <span v-for="t in r.tags" :key="t" class="badge !px-1.5 !py-0.5 text-[11px] bg-brand-500/10 text-brand-600 dark:text-brand-300">{{ t }}</span>
-                <span v-if="roomReferralText(r)" class="badge !px-1.5 !py-0.5 text-[11px] bg-amber-500/10 text-amber-600 dark:text-amber-300">{{ roomReferralText(r) }}</span>
+                <span v-if="REFERRAL_ENABLED && roomReferralText(r)" class="badge !px-1.5 !py-0.5 text-[11px] bg-amber-500/10 text-amber-600 dark:text-amber-300">{{ roomReferralText(r) }}</span>
                 <span v-if="r.landlord_name" class="badge !px-1.5 !py-0.5 text-[11px] bg-muted text-muted-foreground">房东 {{ r.landlord_name }}</span>
               </div>
             </div>
@@ -305,7 +322,7 @@
             <button class="text-brand-600 dark:text-brand-300" @click="openDetail(r)">详情</button>
             <button v-if="selfServiceEnabled && ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300" @click="openApplyLink(r)">登记链接</button>
             <button v-if="ledgerStore.canEdit('rooms')" class="text-brand-600 dark:text-brand-300" @click="openEdit(r)">编辑</button>
-            <button v-if="ledgerStore.canFull('rooms')" class="text-brand-600 dark:text-brand-300" @click="openMove(r)">移动</button>
+            <button v-if="!SINGLE_LEDGER_MODE && ledgerStore.canFull('rooms')" class="text-brand-600 dark:text-brand-300" @click="openMove(r)">移动</button>
             <button v-if="ledgerStore.canFull('rooms') && r.has_bills && !r.archived" class="text-brand-600 dark:text-brand-300 ml-auto" @click="archive(r)">归档</button>
             <button v-if="ledgerStore.canFull('rooms') && !r.has_bills && !r.archived" class="text-destructive ml-auto" @click="remove(r)">删除</button>
             <button v-if="ledgerStore.canFull('rooms') && r.archived" class="text-brand-600 dark:text-brand-300 ml-auto" @click="restore(r)">恢复</button>
@@ -317,6 +334,10 @@
       </template>
       <Pagination v-if="total > pageSize" :total="total" :page="page" :page-size="pageSize" @change="load" />
     </div>
+    </template>
+
+    <!-- 床位与费用面板（概览/按维度拆分 + 床位、费用项两个子页签） -->
+    <DormBedCostPanel v-else />
 
     <!-- 新增/编辑弹窗 -->
     <Modal v-model="showModal" :title="editing ? '编辑房源' : '新增房源'">
@@ -391,28 +412,52 @@
             />
           </label>
         </div>
-        <!-- 宿舍信息（选填，2026-12-29 公司宿舍台账改造）：对应原 Excel 台账的
-             区域 / 项目名称 / 男女宿舍 / 几居室 / 距项目距离 / 通勤时间 / 合计床位，
-             以及该房间归属的租赁合同（一份合同可含多间房）。 -->
+        <!-- 宿舍信息（必填，2026-12-31 用户要求）：对应原 Excel 台账的
+             公司 / 区域 / 项目名称 / 男女宿舍 / 几居室 / 距项目距离 / 通勤时间 / 合计床位，
+             以及该房间归属的租赁合同（一份合同可含多间房）。
+             公司 / 区域 / 项目名称从「项目维护」字典关联（选中项目自动带出公司与区域）。 -->
         <div class="rounded-xl border border-border p-3.5 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <p class="text-xs font-semibold text-muted-foreground">宿舍信息（选填）</p>
-            <span class="text-[11px] text-muted-foreground">用于分组、床位与人均成本核算</span>
+            <p class="text-xs font-semibold text-muted-foreground">宿舍信息（必填）</p>
+            <span class="text-[11px] text-muted-foreground">带 * 为必填，用于分组、床位与人均成本核算</span>
           </div>
           <div class="grid grid-cols-3 gap-3">
             <label class="block">
-              <span class="text-[11px] text-muted-foreground">分公司</span>
-              <input v-model="form.branch" class="input-field !py-2 mt-1" placeholder="如 食品分公司" />
+              <span class="text-[11px] text-muted-foreground">公司 *</span>
+              <select
+                v-model="form.branch"
+                class="input-field !py-2 mt-1 disabled:bg-muted/60 disabled:text-muted-foreground"
+                :disabled="!!formProjectMeta?.branch"
+              >
+                <option value="">请选择公司</option>
+                <option v-for="b in formBranchOptions" :key="b" :value="b">{{ b }}</option>
+              </select>
             </label>
             <label class="block">
-              <span class="text-[11px] text-muted-foreground">区域</span>
-              <input v-model="form.region" class="input-field !py-2 mt-1" placeholder="如 华北一区" />
+              <span class="text-[11px] text-muted-foreground">区域 *</span>
+              <select
+                v-model="form.region"
+                class="input-field !py-2 mt-1 disabled:bg-muted/60 disabled:text-muted-foreground"
+                :disabled="!!formProjectMeta?.region"
+              >
+                <option value="">请选择区域</option>
+                <option v-for="r in formRegionOptions" :key="r" :value="r">{{ r }}</option>
+              </select>
             </label>
             <label class="block">
-              <span class="text-[11px] text-muted-foreground">项目名称</span>
-              <input v-model="form.project" class="input-field !py-2 mt-1" placeholder="如 北京联通大厦" />
+              <span class="text-[11px] text-muted-foreground">项目名称 *</span>
+              <select v-model="form.project" class="input-field !py-2 mt-1" @change="onFormProjectChange">
+                <option value="">请选择项目</option>
+                <option v-for="p in formProjectChoices" :key="p" :value="p">{{ p }}</option>
+              </select>
             </label>
           </div>
+          <p v-if="formProjectMeta" class="text-[11px] text-muted-foreground">
+            公司与区域已按项目「{{ form.project }}」自动带出；如需调整请到「项目维护」统一修改。
+          </p>
+          <p v-if="!formProjectMeta && formProjectChoices.length === 0" class="text-[11px] text-muted-foreground">
+            还没有可选项目，可先点列表上方「项目维护」新增项目。
+          </p>
           <div class="grid grid-cols-2 gap-3">
             <label class="block">
               <span class="text-[11px] text-muted-foreground">性别限制</span>
@@ -446,7 +491,7 @@
               <input v-model="form.commute_note" class="input-field !py-2 mt-1" placeholder="如 公交 40min" />
             </label>
             <label class="block">
-              <span class="text-[11px] text-muted-foreground">床位数量</span>
+              <span class="text-[11px] text-muted-foreground">床位数量 *</span>
               <input v-model.number="form.bed_capacity" type="number" step="1" min="0" class="input-field !py-2 mt-1" placeholder="如 12" />
             </label>
             <label class="block">
@@ -527,7 +572,7 @@
         </div>
         <!-- 介绍费（可选功能，按平台策略显示）：房东对这套房源愿意出的推荐赏金，
              中介/村委推荐成交后线下结算，平台不经手钱。 -->
-        <div v-if="referral.policy !== 'off'" class="rounded-xl border border-border p-3.5 space-y-2.5">
+        <div v-if="REFERRAL_ENABLED && referral.policy !== 'off'" class="rounded-xl border border-border p-3.5 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <p class="text-xs font-semibold text-muted-foreground">介绍费（选填）</p>
             <span class="text-[11px] text-muted-foreground">{{ referralRuleText }}</span>
@@ -823,6 +868,7 @@ import TableScroll from '../components/TableScroll.vue'
 import TableColumnSettings from '../components/TableColumnSettings.vue'
 import ExportFieldsButton from '../components/ExportFieldsButton.vue'
 import RoomDetailModal from '../components/RoomDetailModal.vue'
+import DormBedCostPanel from '../components/DormBedCostPanel.vue'
 import { amountInputStep, meterInputStep } from '../utils/meterDisplay'
 import RoomApplyLinkModal from '../components/RoomApplyLinkModal.vue'
 import RoomApplicationsModal from '../components/RoomApplicationsModal.vue'
@@ -842,15 +888,34 @@ import {
 } from '../utils/billing'
 import {
   archiveRoom, batchArchiveRooms, batchDeleteRooms, batchRestoreRooms, createRoom, deleteRoom, exportRooms as exportRoomsApi, fetchRoomApplyQRCodeBlob, fmtMoney, restoreRoom,
-  getAllRooms, getRoomApplyLink, roomApplyQRCodeDownloadUrl,
+  getAllRooms, getProjects, getRoomApplyLink, roomApplyQRCodeDownloadUrl,
   getRoomApplications, getRooms, updateRoom,
-  type HouseType, type Room, type RoomApplyLink, type RoomView, type SortOrder,
+  type HouseType, type ProjectItem, type Room, type RoomApplyLink, type RoomView, type SortOrder,
 } from '../api/rental'
 import { DORM_GENDERS, DORM_CYCLES } from '../api/dorm'
-import { BILLING_MODULES_ENABLED as billingEnabled, SELF_SERVICE_ENABLED as selfServiceEnabled } from '../utils/features'
+import { BILLING_MODULES_ENABLED as billingEnabled, SELF_SERVICE_ENABLED as selfServiceEnabled, SINGLE_LEDGER_MODE, REFERRAL_ENABLED } from '../utils/features'
 
 const route = useRoute()
 const router = useRouter()
+
+// 页内页签：房源列表 / 床位与费用（原来独立的「床位与费用」页合并进来）。
+// 支持 /admin/rooms?tab=dorm 直达；旧链接 /admin/dorm 会重定向到这里。
+type RoomsPageTab = 'rooms' | 'dorm'
+const pageTab = ref<RoomsPageTab>(route.query.tab === 'dorm' ? 'dorm' : 'rooms')
+watch(
+  () => route.query.tab,
+  (tab) => {
+    pageTab.value = tab === 'dorm' ? 'dorm' : 'rooms'
+  },
+)
+function setPageTab(tab: RoomsPageTab) {
+  if (pageTab.value === tab) return
+  pageTab.value = tab
+  const query = { ...route.query }
+  if (tab === 'dorm') query.tab = 'dorm'
+  else delete query.tab
+  void router.replace({ path: '/admin/rooms', query })
+}
 const ledgerStore = useLedgerStore()
 function formatAuditTime(s?: string): string {
   return s ? formatDateTime(s, '—') : '—'
@@ -893,13 +958,22 @@ const keyword = ref('')
 const status = ref('')
 const filterTag = ref('')
 const filterHouseType = ref<'' | HouseType>('')
-// 宿舍维度筛选（2026-12-30）：分公司 / 区域 / 项目
+// 宿舍维度筛选（2026-12-30）：公司 / 区域 / 项目
 const filterBranch = ref('')
 const filterRegion = ref('')
 const filterProject = ref('')
-const branchOptions = computed(() => [...new Set(allRooms.value.map((r) => r.branch).filter(Boolean))].sort())
-const regionOptions = computed(() => [...new Set(allRooms.value.map((r) => r.region).filter(Boolean))].sort())
-const projectOptions = computed(() => [...new Set(allRooms.value.map((r) => r.project).filter(Boolean))].sort())
+const branchOptions = computed(() => [...new Set([
+  ...allRooms.value.map((r) => (r.branch || '').trim()),
+  ...projects.value.map((p) => (p.branch || '').trim()),
+].filter(Boolean))].sort())
+const regionOptions = computed(() => [...new Set([
+  ...allRooms.value.map((r) => (r.region || '').trim()),
+  ...projects.value.map((p) => (p.region || '').trim()),
+].filter(Boolean))].sort())
+const projectOptions = computed(() => [...new Set([
+  ...allRooms.value.map((r) => r.project).filter(Boolean),
+  ...projects.value.map((p) => p.name),
+].filter(Boolean))].sort())
 // 标签筛选候选与表单建议（同源：全部房源的已用标签）
 const tagFilterOptions = computed(() => [...new Set(allRooms.value.flatMap((r) => r.tags ?? []))].sort())
   const tagSuggestions = tagFilterOptions
@@ -913,11 +987,11 @@ const tagFilterOptions = computed(() => [...new Set(allRooms.value.flatMap((r) =
     return style === 'rural' ? '自建房 / 民房' : '小区住宅'
   }
 
-// 手机端筛选摘要行与非默认条件数（徽标）：按新顺序（搜索 → 分公司 → 区域 → 项目 → 类型 → 状态 → 标签）
+// 手机端筛选摘要行与非默认条件数（徽标）：按新顺序（搜索 → 公司 → 区域 → 项目 → 类型 → 状态 → 标签）
 const roomsFilterSummary = computed(() =>
   [
     keyword.value ? `“${keyword.value}”` : '未搜索',
-    filterBranch.value || '全部分公司',
+    filterBranch.value || '全部公司',
     filterRegion.value || '全部区域',
     filterProject.value || '全部项目',
     filterHouseType.value ? houseTypeLabel(filterHouseType.value) : '全部类型',
@@ -993,6 +1067,55 @@ const editing = ref<RoomView | null>(null)
 const saving = ref(false)
 const formError = ref('')
 const form = ref<Partial<Room>>({})
+
+// ---------- 项目维护：项目字典（项目 → 公司 / 区域） ----------
+// 房源表单的「项目名称」从字典里选，选中后自动带出公司与区域（只读），
+// 避免宿管手打出错；字典由列表上方「项目维护」弹窗统一维护。
+const projects = ref<ProjectItem[]>([])
+const formProjectMeta = computed(() => projects.value.find((p) => p.name === (form.value.project || '')) || null)
+// 表单里的公司 / 区域下拉：关联「项目维护」字典里已有的公司与区域，
+// 并并入现有房源里的历史取值与当前值（老数据回显不丢）。
+const formBranchOptions = computed(() => [...new Set([
+  ...projects.value.map((p) => (p.branch || '').trim()),
+  ...allRooms.value.map((r) => (r.branch || '').trim()),
+  (form.value.branch || '').trim(),
+].filter(Boolean))].sort())
+const formRegionOptions = computed(() => {
+  const branch = (form.value.branch || '').trim()
+  // 已选公司时，区域优先列出该项目维护字典里该公司下的区域；未选时列出全部字典区域。
+  const scoped = branch
+    ? projects.value.filter((p) => (p.branch || '').trim() === branch)
+    : projects.value
+  return [...new Set([
+    ...scoped.map((p) => (p.region || '').trim()),
+    ...(branch ? [] : allRooms.value.map((r) => (r.region || '').trim())),
+    (form.value.region || '').trim(),
+  ].filter(Boolean))].sort()
+})
+// 项目下拉候选：字典里的项目 + 历史房源里已用过的项目名（尚未补进字典的兜底）
+const formProjectChoices = computed(() =>
+  Array.from(new Set([
+    ...projects.value.map((p) => p.name),
+    ...allRooms.value.map((r) => r.project).filter(Boolean),
+    form.value.project || '',
+  ].filter(Boolean))).sort())
+
+function onFormProjectChange() {
+  const meta = formProjectMeta.value
+  if (meta) {
+    form.value.branch = meta.branch
+    form.value.region = meta.region
+  }
+}
+
+async function loadProjects() {
+  try {
+    const res = await getProjects()
+    if (res.data?.code === 0) projects.value = res.data.data || []
+  } catch {
+    // 读不到字典时下拉仍能用房源里的项目名兜底，不阻塞新增/编辑房源
+  }
+}
 
 // 房源类型：小区住宅 / 自建房·民房。位置字段始终显示且选填，房号必填。
 // 新数据以 house_type 为准；旧数据没有该字段时按楼栋/单元/楼层是否全空推断。
@@ -1378,6 +1501,12 @@ function openMove(r: RoomView) {
 function openEdit(r: RoomView) {
   editing.value = r
   form.value = { ...r }
+  // 项目已在字典里维护时，公司/区域统一回显字典值（老数据里空着或写法不一的也在保存时对齐）。
+  const meta = projects.value.find((p) => p.name === (r.project || '').trim())
+  if (meta) {
+    form.value.branch = meta.branch
+    form.value.region = meta.region
+  }
   // 新数据按 house_type 回显；旧数据没有字段时沿用楼栋/单元/楼层推断规则。
   houseType.value = houseTypeOf(r)
   form.value.house_type = houseType.value
@@ -1428,6 +1557,23 @@ async function save() {
     formError.value = '房号不能为空'
     return
   }
+  // 宿舍信息必填（2026-12-31 用户要求）：公司 / 区域 / 项目名称 / 床位数量。
+  if (!(form.value.branch || '').trim()) {
+    formError.value = '请选择公司（宿舍信息必填）'
+    return
+  }
+  if (!(form.value.region || '').trim()) {
+    formError.value = '请选择区域（宿舍信息必填）'
+    return
+  }
+  if (!(form.value.project || '').trim()) {
+    formError.value = '请选择项目名称（宿舍信息必填）'
+    return
+  }
+  if (!(Number(form.value.bed_capacity) > 0)) {
+    formError.value = '请填写床位数量（宿舍信息必填，需大于 0）'
+    return
+  }
   saving.value = true
   formError.value = ''
   try {
@@ -1463,7 +1609,7 @@ async function save() {
       // 介绍费：方式 + 取值（平台策略由服务端判定，off 时会被忽略）
       referral_mode: (form.value.referral_mode || '') as '' | 'fixed' | 'percent',
       referral_value: Number(form.value.referral_value) || 0,
-      // 宿舍扩展（2026-12-29）：分公司/区域/项目/房型/床位容量/归属合同
+      // 宿舍扩展（2026-12-29）：公司/区域/项目/房型/床位容量/归属合同
       branch: (form.value.branch || '').trim(),
       region: (form.value.region || '').trim(),
       project: (form.value.project || '').trim(),
@@ -1630,10 +1776,11 @@ function batchRestoreSelected() {
 onMounted(async () => {
   applyRouteQuery()
   billingDefaults.value = await fetchBillingDefaults()
+  void loadProjects()
   loadAllRooms()
   load(1)
   // 待审房源角标：村民随时可能通过免登录链接提交，进页面就查一次
   void loadRoomApplyPending()
-  void loadReferralSettings()
+  if (REFERRAL_ENABLED) void loadReferralSettings()
 })
 </script>

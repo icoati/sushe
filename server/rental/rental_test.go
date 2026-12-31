@@ -117,6 +117,12 @@ type testEnv struct {
 func setupEnv(t *testing.T) *testEnv {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+	// 生产口径是「单台账模式」；既有多台账用例考的是个人/共同台账隔离，
+	// 因此测试环境显式退回多台账模型（专项单台账用例再自行打开）。
+	if prev := SingleLedgerMode; prev {
+		SingleLedgerMode = false
+		t.Cleanup(func() { SingleLedgerMode = prev })
+	}
 
 	dir := t.TempDir()
 	db, err := database.InitDB(filepath.Join(dir, "test.db"))

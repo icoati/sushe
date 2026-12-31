@@ -1029,7 +1029,7 @@ func formatArea(v float64) string {
 // 模板只输出前 dormRoomColumnCount 列（宿舍字段），旧列不在下载的模板里出现。
 var roomColumns = [...]string{
 	// ---- 宿舍房源字段（模板顺序即此顺序）----
-	"房号", "项目名称", "分公司", "区域", "小区", "楼栋", "单元", "楼层",
+	"房号", "项目名称", "公司", "区域", "小区", "楼栋", "单元", "楼层",
 	"宿舍负责人", "性别限制", "房间类型", "几居室",
 	"距项目距离(km)", "通勤时间(分钟)", "通勤方式说明", "床位数量", "住宿员工",
 	"起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方",
@@ -1472,7 +1472,7 @@ func importRoomRow(db *gorm.DB, c *gin.Context, rec []string, slots roomSlots, s
 	room.AreaSize = mergeRoomNumber(room.AreaSize, area, setArea, isNew)
 
 	// ---- 宿舍字段落库（非空覆盖，空值保留）----
-	if v := get("分公司"); v != "" {
+	if v := get("公司"); v != "" {
 		room.Branch = v
 	}
 	if v := get("区域"); v != "" {

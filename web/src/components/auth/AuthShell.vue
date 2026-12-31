@@ -16,12 +16,13 @@
          内边距同步缩小，目标是登录/注册一屏内不出滚动条（375×667）。 -->
     <div class="auth-content relative z-10 flex flex-col items-center justify-center px-4 py-5 sm:px-6 sm:py-12">
       <div class="auth-shell">
-        <!-- Brand -->
+        <!-- Brand：公司 logo -->
         <div class="auth-brand flex flex-col items-center text-center mb-3.5 sm:mb-7 animate-fade-in">
           <div class="logo-badge">
-            <span class="font-display font-extrabold text-lg sm:text-xl text-white">{{ siteInitial }}</span>
+            <img src="/logo-mark.png" alt="东光股份" class="logo-mark" />
           </div>
           <h1 class="mt-2 sm:mt-4 font-display text-base sm:text-lg font-bold tracking-tight text-white/90">{{ authStore.siteTitle }}</h1>
+          <p class="mt-1 text-[11px] sm:text-xs tracking-[0.2em] text-white/45">东光股份 · 宿舍管理</p>
         </div>
 
         <!-- Glass card -->
@@ -48,13 +49,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 
 defineProps<{ title: string; subtitle?: string }>()
 
 const authStore = useAuthStore()
-const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUpperCase())
 </script>
 
 <style scoped>
@@ -68,7 +67,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   position: relative;
   min-height: 100vh;
   min-height: 100dvh; /* 手机端浏览器工具栏收展时 100vh 会超出可视区，dvh 跟随可视高度 */
-  background: #05050b;
+  background: #0b0806;
   color: #fff;
 }
 
@@ -93,12 +92,12 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   margin-inline: auto;
 }
 
-/* base radial wash */
+/* base radial wash — 深暖棕底，衬托公司橙 */
 .bg-base {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(125% 125% at 50% -10%, #14142a 0%, #0a0a16 45%, #05050b 100%);
+    radial-gradient(125% 125% at 50% -10%, #2a1a0e 0%, #17110c 45%, #0b0806 100%);
 }
 
 /* drifting aurora orbs。背景层一律 absolute（auth-root 是 relative 满屏容器），
@@ -119,7 +118,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   height: 42rem;
   top: -12rem;
   left: -8rem;
-  background: radial-gradient(circle at 30% 30%, rgba(99, 102, 241, 0.55), transparent 70%);
+  background: radial-gradient(circle at 30% 30%, rgba(232, 100, 16, 0.5), transparent 70%);
   animation: float-1 20s ease-in-out infinite;
 }
 .aurora-2 {
@@ -127,7 +126,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   height: 38rem;
   bottom: -14rem;
   right: -10rem;
-  background: radial-gradient(circle at 70% 70%, rgba(168, 85, 247, 0.5), transparent 70%);
+  background: radial-gradient(circle at 70% 70%, rgba(245, 163, 40, 0.42), transparent 70%);
   animation: float-2 24s ease-in-out infinite;
 }
 .aurora-3 {
@@ -135,7 +134,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   height: 30rem;
   top: 40%;
   left: 45%;
-  background: radial-gradient(circle at 50% 50%, rgba(34, 211, 238, 0.35), transparent 70%);
+  background: radial-gradient(circle at 50% 50%, rgba(204, 79, 12, 0.34), transparent 70%);
   animation: float-3 28s ease-in-out infinite;
 }
 @keyframes float-1 {
@@ -192,7 +191,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
      静态内容之上，把下面的 <a> 全部吃掉。背景/光斑一律 pointer-events:none。 */
   pointer-events: none;
   border-radius: 40px;
-  background: radial-gradient(60% 55% at 50% 0%, rgba(124, 92, 255, 0.45), transparent 72%);
+  background: radial-gradient(60% 55% at 50% 0%, rgba(232, 100, 16, 0.5), transparent 72%);
 }
 @media (min-width: 641px) {
   /* 卡片辉光的模糊同样只在桌面端做（一次性栅格化，手机端省掉首帧延迟） */
@@ -204,7 +203,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   /* 手机端内边距 36px → 20px（卡片高度占屏比明显下降），桌面端在下方媒体查询恢复 */
   border-radius: 20px;
   padding: 1.25rem;
-  background: rgba(18, 18, 30, 0.55);
+  background: rgba(28, 22, 17, 0.6);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.07);
@@ -213,7 +212,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
-/* rotating conic flow border */
+/* rotating conic flow border — 公司 logo 橙渐变 */
 .auth-card::before {
   content: '';
   position: absolute;
@@ -223,11 +222,11 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   background: conic-gradient(
     from var(--bd-angle),
     transparent 0%,
-    rgba(99, 102, 241, 0) 18%,
-    #6366f1 32%,
-    #a855f7 44%,
-    #22d3ee 56%,
-    rgba(34, 211, 238, 0) 70%,
+    rgba(232, 100, 16, 0) 18%,
+    #e86410 32%,
+    #f5a328 44%,
+    #f68c28 56%,
+    rgba(246, 140, 40, 0) 70%,
     transparent 100%
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -240,19 +239,25 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
   to { --bd-angle: 360deg; }
 }
 
-/* logo */
+/* logo：白色圆角底托 + 公司 logo 标识 */
 .logo-badge {
   /* 手机端 56px → 44px，桌面端在媒体查询里恢复，避免品牌区吃掉首屏高度 */
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 0.9rem;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: 0.4rem;
+  border-radius: 1rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a855f7 100%);
+  background: #fff;
   box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.12),
-    0 12px 36px -8px rgba(124, 92, 255, 0.7);
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 14px 40px -10px rgba(232, 100, 16, 0.65);
+}
+.logo-mark {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -286,7 +291,7 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     /* 毛玻璃撤掉后把底色加实，保持卡片与背景的层次 */
-    background: rgba(15, 15, 26, 0.92);
+    background: rgba(24, 19, 15, 0.92);
   }
   .card-glow {
     inset: -28px 0;

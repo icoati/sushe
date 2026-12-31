@@ -12,7 +12,7 @@ type roomDimensionFilters struct {
 	building  string
 	unit      string
 	floor     string
-	// 宿舍维度（2026-12-30）：分公司 / 区域 / 项目。房间上有这三列，
+	// 宿舍维度（2026-12-30）：公司 / 区域 / 项目。房间上有这三列，
 	// 租户等通过 room_id 子查询同样能按它们筛。
 	branch  string
 	region  string

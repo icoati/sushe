@@ -518,10 +518,10 @@ func TestDormRecordsAreLedgerScoped(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 2026-12-30：一本账多分公司 + 按分公司/区域/项目筛选与汇总拆分
+// 2026-12-30：一本账多公司 + 按公司/区域/项目筛选与汇总拆分
 // ---------------------------------------------------------------------------
 
-// seedDormRoomDim 建一间带 分公司/区域/项目 的房源，返回房间 ID。
+// seedDormRoomDim 建一间带 公司/区域/项目 的房源，返回房间 ID。
 func seedDormRoomDim(t *testing.T, env *testEnv, roomNo, branch, region, project string, bedCapacity int) uint {
 	t.Helper()
 	room := Room{
@@ -536,22 +536,22 @@ func seedDormRoomDim(t *testing.T, env *testEnv, roomNo, branch, region, project
 	return room.ID
 }
 
-// TestDormRoomListFiltersByBranchRegionProject：房源列表按分公司/区域/项目筛选。
+// TestDormRoomListFiltersByBranchRegionProject：房源列表按公司/区域/项目筛选。
 func TestDormRoomListFiltersByBranchRegionProject(t *testing.T) {
 	env := setupEnv(t)
-	seedDormRoomDim(t, env, "A-101", "食品分公司", "华北一区", "北京联通大厦", 4)
-	seedDormRoomDim(t, env, "B-201", "保安分公司", "华南区", "东海中心项目", 6)
+	seedDormRoomDim(t, env, "A-101", "食品公司", "华北一区", "北京联通大厦", 4)
+	seedDormRoomDim(t, env, "B-201", "保安公司", "华南区", "东海中心项目", 6)
 
 	cases := []struct {
 		name string
 		qs   string
 		want int
 	}{
-		{"按分公司", "branch=食品分公司", 1},
+		{"按公司", "branch=食品公司", 1},
 		{"按区域", "region=华南区", 1},
 		{"按项目", "project=北京联通大厦", 1},
-		{"组合", "branch=保安分公司&region=华南区&project=东海中心项目", 1},
-		{"不匹配", "branch=不存在的分公司", 0},
+		{"组合", "branch=保安公司&region=华南区&project=东海中心项目", 1},
+		{"不匹配", "branch=不存在的公司", 0},
 	}
 	for _, c := range cases {
 		w := env.do(http.MethodGet, "/api/rental/rooms?page=1&pageSize=50&"+c.qs, nil)
@@ -564,11 +564,11 @@ func TestDormRoomListFiltersByBranchRegionProject(t *testing.T) {
 	}
 }
 
-// TestDormTenantListFiltersByRoomDimension：住宿员工列表按所属房间的分公司/区域/项目筛选。
+// TestDormTenantListFiltersByRoomDimension：住宿员工列表按所属房间的公司/区域/项目筛选。
 func TestDormTenantListFiltersByRoomDimension(t *testing.T) {
 	env := setupEnv(t)
-	roomA := seedDormRoomDim(t, env, "A-101", "食品分公司", "华北一区", "北京联通大厦", 4)
-	roomB := seedDormRoomDim(t, env, "B-201", "保安分公司", "华南区", "东海中心项目", 6)
+	roomA := seedDormRoomDim(t, env, "A-101", "食品公司", "华北一区", "北京联通大厦", 4)
+	roomB := seedDormRoomDim(t, env, "B-201", "保安公司", "华南区", "东海中心项目", 6)
 	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomA, Name: "食品张三", Active: true})
 	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomB, Name: "保安李四", Active: true})
 
@@ -577,7 +577,7 @@ func TestDormTenantListFiltersByRoomDimension(t *testing.T) {
 		qs   string
 		want int
 	}{
-		{"按分公司", "branch=食品分公司", 1},
+		{"按公司", "branch=食品公司", 1},
 		{"按区域", "region=华南区", 1},
 		{"按项目", "project=东海中心项目", 1},
 		{"不匹配", "project=不存在项目", 0},
@@ -593,17 +593,17 @@ func TestDormTenantListFiltersByRoomDimension(t *testing.T) {
 	}
 }
 
-// TestDormSummaryGroupsByBranch：宿舍汇总按分公司/区域/项目拆分。
+// TestDormSummaryGroupsByBranch：宿舍汇总按公司/区域/项目拆分。
 func TestDormSummaryGroupsByBranch(t *testing.T) {
 	env := setupEnv(t)
-	// 食品分公司：一间房 2 床位，1 人入住，月租 6000
-	roomFood := seedDormRoomDim(t, env, "F-101", "食品分公司", "华北一区", "北京联通大厦", 2)
+	// 食品公司：一间房 2 床位，1 人入住，月租 6000
+	roomFood := seedDormRoomDim(t, env, "F-101", "食品公司", "华北一区", "北京联通大厦", 2)
 	seedDormContract(t, env, roomFood, 6000, "")
 	bed := seedDormBed(t, env, roomFood, "1号床")
 	env.db.Create(&Tenant{UserID: env.adminID, LedgerID: env.personalLedger, RoomID: roomFood, Name: "食品张三", BedID: bed, Active: true})
 
-	// 保安分公司：一间房 4 床位，2 人入住，月租 8000
-	roomSec := seedDormRoomDim(t, env, "S-201", "保安分公司", "华南区", "东海中心项目", 4)
+	// 保安公司：一间房 4 床位，2 人入住，月租 8000
+	roomSec := seedDormRoomDim(t, env, "S-201", "保安公司", "华南区", "东海中心项目", 4)
 	seedDormContract(t, env, roomSec, 8000, "")
 	bed1 := seedDormBed(t, env, roomSec, "1号床")
 	bed2 := seedDormBed(t, env, roomSec, "2号床")
@@ -617,47 +617,47 @@ func TestDormSummaryGroupsByBranch(t *testing.T) {
 	data := field(t, decodeBody(t, w), "data").(map[string]interface{})
 	groups, ok := data["groups"].([]interface{})
 	if !ok || len(groups) != 2 {
-		t.Fatalf("期望按分公司拆出 2 组，实际 %v", data["groups"])
+		t.Fatalf("期望按公司拆出 2 组，实际 %v", data["groups"])
 	}
 	byKey := map[string]map[string]interface{}{}
 	for _, g := range groups {
 		m := g.(map[string]interface{})
 		byKey[m["key"].(string)] = m
 	}
-	food := byKey["食品分公司"]
+	food := byKey["食品公司"]
 	if food == nil {
-		t.Fatalf("缺少 食品分公司 分组：%v", groups)
+		t.Fatalf("缺少 食品公司 分组：%v", groups)
 	}
 	if got := num(food["rooms"]); got != 1 {
-		t.Errorf("食品分公司 房间数应为 1，得到 %v", got)
+		t.Errorf("食品公司 房间数应为 1，得到 %v", got)
 	}
 	if got := num(food["beds"]); got != 2 {
-		t.Errorf("食品分公司 床位数应为 2，得到 %v", got)
+		t.Errorf("食品公司 床位数应为 2，得到 %v", got)
 	}
 	if got := num(food["residents"]); got != 1 {
-		t.Errorf("食品分公司 在住人数应为 1，得到 %v", got)
+		t.Errorf("食品公司 在住人数应为 1，得到 %v", got)
 	}
 	if got := num(food["monthly_rent"]); got != 6000 {
-		t.Errorf("食品分公司 月租金应为 6000，得到 %v", got)
+		t.Errorf("食品公司 月租金应为 6000，得到 %v", got)
 	}
 	if got := num(food["per_capita"]); got != 6000 {
-		t.Errorf("食品分公司 人均成本应为 6000，得到 %v", got)
+		t.Errorf("食品公司 人均成本应为 6000，得到 %v", got)
 	}
-	sec := byKey["保安分公司"]
+	sec := byKey["保安公司"]
 	if sec == nil {
-		t.Fatalf("缺少 保安分公司 分组：%v", groups)
+		t.Fatalf("缺少 保安公司 分组：%v", groups)
 	}
 	if got := num(sec["beds"]); got != 4 {
-		t.Errorf("保安分公司 床位数应为 4，得到 %v", got)
+		t.Errorf("保安公司 床位数应为 4，得到 %v", got)
 	}
 	if got := num(sec["residents"]); got != 2 {
-		t.Errorf("保安分公司 在住人数应为 2，得到 %v", got)
+		t.Errorf("保安公司 在住人数应为 2，得到 %v", got)
 	}
 	if got := num(sec["per_capita"]); got != 4000 {
-		t.Errorf("保安分公司 人均成本应为 4000，得到 %v", got)
+		t.Errorf("保安公司 人均成本应为 4000，得到 %v", got)
 	}
 	if got := num(sec["occupancy_rate"]); got != 50 {
-		t.Errorf("保安分公司 入住率应为 50，得到 %v", got)
+		t.Errorf("保安公司 入住率应为 50，得到 %v", got)
 	}
 
 	// 不带 group_by 不应返回 groups
@@ -685,7 +685,7 @@ func TestDormRoomImportTemplate(t *testing.T) {
 	body := strings.TrimPrefix(w.Body.String(), "\ufeff")
 	lines := strings.Split(strings.TrimSpace(body), "\n")
 	header := strings.TrimSpace(lines[0])
-	for _, col := range []string{"房号", "项目名称", "分公司", "区域", "宿舍负责人", "性别限制", "房间类型", "床位数量", "住宿员工", "起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方"} {
+	for _, col := range []string{"房号", "项目名称", "公司", "区域", "宿舍负责人", "性别限制", "房间类型", "床位数量", "住宿员工", "起租期", "到期日", "月租金", "押金", "中介费", "中介费周期", "是否签订合同", "出租方"} {
 		if !strings.Contains(header, col) {
 			t.Errorf("房源导入模板缺少宿舍列 %q，表头=%s", col, header)
 		}
@@ -706,7 +706,7 @@ func TestDormRoomImportTemplate(t *testing.T) {
 	}
 	newHeader := strings.Join(roomColumns[:dormRoomColumnCount], ",")
 	base := map[string]string{
-		"房号": "101", "项目名称": "北京联通大厦", "分公司": "东光股份", "区域": "总部直管", "小区": "北京联通大厦",
+		"房号": "101", "项目名称": "北京联通大厦", "公司": "东光股份", "区域": "总部直管", "小区": "北京联通大厦",
 		"楼栋": "1栋", "单元": "1单元", "楼层": "3",
 		"宿舍负责人": "陈珍珍", "性别限制": "女", "房间类型": "女生宿舍", "几居室": "复式/三室一厅二卫",
 		"距项目距离(km)": "5.5", "通勤时间(分钟)": "40", "通勤方式说明": "公交40min", "床位数量": "3",

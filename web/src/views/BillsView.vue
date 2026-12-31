@@ -577,7 +577,7 @@
           </div>
           <div v-if="payItems.length" class="rounded-xl border border-border divide-y divide-border/60">
             <label v-for="it in payItems" :key="it.key" class="flex items-center gap-2.5 px-3 py-2 cursor-pointer">
-              <input v-model="it.checked" type="checkbox" class="w-4 h-4 accent-indigo-500 shrink-0" @change="onPayItemCheck(it)" />
+              <input v-model="it.checked" type="checkbox" class="w-4 h-4 accent-brand-500 shrink-0" @change="onPayItemCheck(it)" />
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-medium text-foreground truncate">{{ it.name }}</div>
                 <div class="text-[11px] text-muted-foreground tabular-nums">

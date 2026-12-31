@@ -997,6 +997,27 @@ func checkoutManualFinalReading(base, input CheckoutMeterReading, moveOut string
 			return reading, fmt.Errorf("%w：电表末表不能低于上期读数", errCheckoutFinalReading)
 		}
 	}
+	// 2026-12-31：退租结算支持自定义水/电/燃气单价（传入则覆盖结算预览里的默认单价，
+	// 用于重算费用与结算单快照；不传保持原单价，兼容老调用方）。
+	for _, p := range []struct {
+		name string
+		in   *float64
+		out  **float64
+	}{
+		{"水费", input.WaterPrice, &reading.WaterPrice},
+		{"电费", input.ElecPrice, &reading.ElecPrice},
+		{"燃气费", input.GasPrice, &reading.GasPrice},
+		{"峰时电费", input.ElecPeakPrice, &reading.ElecPeakPrice},
+		{"谷时电费", input.ElecValleyPrice, &reading.ElecValleyPrice},
+	} {
+		if p.in == nil {
+			continue
+		}
+		if math.IsNaN(*p.in) || math.IsInf(*p.in, 0) || *p.in < 0 {
+			return reading, fmt.Errorf("%w：%s单价不能为负数或无效数字", errCheckoutFinalReading, p.name)
+		}
+		*p.out = checkoutFloatPtr(round2(*p.in))
+	}
 	checkoutApplyReadingUsage(&reading)
 	return reading, nil
 }

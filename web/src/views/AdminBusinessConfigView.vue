@@ -230,6 +230,7 @@ import { computed, onMounted, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import { toast } from '../utils/toast'
+import { HIDDEN_BUSINESS_CONFIG_KEYS } from '../utils/features'
 import { useBusinessConfigStore } from '../stores/businessConfig'
 import {
   getAdminBusinessConfigs,
@@ -365,7 +366,9 @@ async function load() {
   try {
     const response = await getAdminBusinessConfigs()
     if (response.data?.code !== 0) throw new Error(response.data?.message || '加载业务配置失败')
-    items.value = Array.isArray(response.data.data) ? response.data.data : []
+    // 抄表/出账/收款口径的配置项在宿舍模式下不再展示（后端数据与读取逻辑保留）
+    const list = Array.isArray(response.data.data) ? response.data.data : []
+    items.value = list.filter((item: BusinessConfig) => !HIDDEN_BUSINESS_CONFIG_KEYS.includes(item.key))
   } catch (error) {
     loadError.value = errorMessage(error, '加载业务配置失败')
   } finally {

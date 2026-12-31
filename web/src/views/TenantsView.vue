@@ -29,10 +29,10 @@
     <FilterPanel ref="filterRef" :summary="tenantsFilterSummary" :active-count="tenantsFilterCount">
       <div class="flex flex-wrap items-center gap-3">
         <input v-model="keyword" class="input-field flex-1 min-w-[200px] !py-2" placeholder="搜索姓名 / 电话 / 标签…" @keyup.enter="applyFilters" />
-        <!-- 筛选顺序与宿舍房源一致（2026-12-30 用户要求）：搜索框 → 分公司 → 区域 → 项目 → 状态 → 标签；
+        <!-- 筛选顺序与宿舍房源一致（2026-12-30 用户要求）：搜索框 → 公司 → 区域 → 项目 → 状态 → 标签；
              原「区域/楼栋/单元/楼层/房源」级联筛选已去掉 -->
-        <select v-model="filterBranch" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="分公司筛选">
-          <option value="">全部分公司</option>
+        <select v-model="filterBranch" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="公司筛选">
+          <option value="">全部公司</option>
           <option v-for="b in branchOptions" :key="b" :value="b">{{ b }}</option>
         </select>
         <select v-model="filterRegion" class="input-field !py-2 !w-auto max-w-[140px]" @change="load(1)" aria-label="宿舍区域筛选">
@@ -60,14 +60,11 @@
     <div class="surface rounded-2xl overflow-visible">
       <!-- 功能按钮行：表格卡片顶部（与用户参照的中后台布局一致） -->
       <ListActionBar>
-        <button v-if="ledgerStore.canEdit('tenants')" class="btn-brand" @click="openCreate">＋ 登记租户</button>
+        <button v-if="ledgerStore.canEdit('tenants')" class="btn-brand" @click="openCreate">＋ 登记住户</button>
         <!-- 导出：派出所场景按当前筛选条件导出租户（只读操作，查看档即可见）；
              列表勾选了行时优先按勾选导出（2026-12-10 用户要求支持勾选条件）。 -->
         <button v-if="ledgerStore.canView('tenants')" class="btn-ghost" @click="exportList()">导出{{ selectedIds.length ? `（已选 ${selectedIds.length}）` : '' }}</button>
         <ExportFieldsButton v-if="ledgerStore.canView('tenants')" kind="tenants" @export="(fields) => exportList(fields)" />
-        <button v-if="ledgerStore.canFull('tenants')" class="btn-ghost" @click="router.push({ name: 'ImportTenants' })">导入</button>
-        <!-- 粘贴识别：外网不通、登记链接打不开时，租客把资料微信发过来，在这里粘贴识别入库 -->
-        <button v-if="ledgerStore.canFull('tenants')" class="btn-ghost" @click="showPaste = true">粘贴识别</button>
         <button v-if="ledgerStore.canEdit('bills')" class="btn-ghost" @click="openCustomOrder">合并欠账</button>
         <button
           v-if="ledgerStore.canFull('tenants') && selectedIds.length"
@@ -95,7 +92,7 @@
       </ListActionBar>
       <div v-if="loading && tenants.length === 0" class="text-sm text-muted-foreground py-12 text-center">加载中…</div>
       <div v-else-if="tenants.length === 0" class="text-sm text-muted-foreground py-12 text-center">
-        暂无租户，点击右上角「登记租户」或「导入」批量登记。
+        暂无住户，点击右上角「登记住户」登记。
       </div>
       <template v-else>
       <!-- 桌面端：表格（列多，最小宽度防挤压竖排，窄桌面走容器横向滚动） -->
@@ -486,7 +483,8 @@
               >押金单{{ t.deposit_photos_count ? ` ${t.deposit_photos_count}` : ' +' }}</button>
             </div>
             <div>计费 {{ tenantBillingSummary(t, billingDefaults) }}<span v-if="tenantExcludedText(t)">{{ tenantExcludedText(t) }}</span></div>
-            <div class="tabular-nums">入住 {{ t.move_in_date || '—' }} · 到期 {{ t.lease_end_date || '—' }}<template v-if="t.move_out_date"> · 退租 {{ t.move_out_date }}</template>
+            <div v-if="!billingEnabled" class="tabular-nums">床位入住 {{ t.check_in_date || t.move_in_date || '—' }} · 退宿 {{ t.check_out_date || '—' }}<template v-if="t.move_out_date"> · 退租 {{ t.move_out_date }}</template></div>
+            <div v-else class="tabular-nums">入住 {{ t.move_in_date || '—' }} · 到期 {{ t.lease_end_date || '—' }}<template v-if="t.move_out_date"> · 退租 {{ t.move_out_date }}</template>
               <span v-if="leaseStatus(t)" class="ml-1 font-medium" :class="leaseStatus(t)!.cls">{{ leaseStatus(t)!.text }}</span>
             </div>
             <div class="tabular-nums">身份证 {{ t.id_card || '—' }} · 紧急联系人 {{ t.emergency_contact || '—' }} {{ t.emergency_phone || '' }}</div>
@@ -525,12 +523,12 @@
     </div>
 
     <!-- 新增/编辑弹窗 -->
-    <Modal v-model="showModal" :title="editing ? '编辑租户' : '登记租户'">
+    <Modal v-model="showModal" :title="editing ? '编辑住户' : '登记住户'">
       <form class="space-y-4" novalidate @submit.prevent="save">
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">姓名 *</label>
-            <input v-model="form.name" class="input-field" placeholder="租户姓名" required />
+            <input v-model="form.name" class="input-field" placeholder="住户姓名" required />
           </div>
           <div>
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">电话</label>
@@ -565,16 +563,11 @@
           <p class="text-[11px] text-muted-foreground mt-1">自由打标，方便按标签分组和筛选租户。</p>
         </div>
         <div>
-          <div class="mb-1.5 flex items-center justify-between gap-2">
+          <div class="mb-1.5">
             <label class="text-xs font-semibold text-muted-foreground">所属房源 *</label>
-            <label class="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
-              <input v-model="showOccupiedRooms" type="checkbox" class="h-3.5 w-3.5 accent-brand-500" />
-              显示已租房间
-            </label>
           </div>
           <RoomSelect v-model.number="form.room_id" :rooms="tenantRoomOptions" placeholder="请选择房源" required />
           <p v-if="allRooms.length === 0" class="text-xs text-destructive mt-1">请先在「房源管理」中添加房源</p>
-          <p v-else-if="tenantRoomOptions.length === 0" class="text-xs text-destructive mt-1">暂无空闲房源，可勾选「显示已租房间」后选择。</p>
         </div>
         <!-- 员工与床位：公司宿舍台账里除姓名外还要记工号、部门、岗位和床位。
              原 Excel 台账只有姓名，这些字段是补出来的；不填也不影响原有登记流程。 -->
@@ -635,7 +628,7 @@
                 class="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors"
                 :class="feeChecked(fi.key) ? 'border-brand-500/60 bg-brand-500/10 text-foreground' : 'border-border text-muted-foreground'"
               >
-                <input type="checkbox" class="w-3.5 h-3.5 accent-indigo-500 shrink-0" :checked="feeChecked(fi.key)" @change="toggleFee(fi.key)" />
+                <input type="checkbox" class="w-3.5 h-3.5 accent-brand-500 shrink-0" :checked="feeChecked(fi.key)" @change="toggleFee(fi.key)" />
                 {{ fi.name }}
               </label>
             </div>
@@ -749,26 +742,31 @@
           <TenantBillingOverridesCard v-model="form" :room="formRoom" :billing-defaults="billingDefaults" />
           <TenantFeeItemsEditor v-if="editing" :tenant-id="editing.id" :can-edit="ledgerStore.canEdit('tenants')" />
           <TenantReceiptSettingsCard v-if="editing" :tenant-id="editing.id" />
-          <p v-else class="text-[11px] text-muted-foreground">保存租户后，可继续配置本租户特殊费用和收据显示偏好。</p>
+          <p v-else class="text-[11px] text-muted-foreground">保存住户后，可继续配置本住户特殊费用和收据显示偏好。</p>
         </template>
-        <!-- 手机端两列换行排布，桌面端一行三列 -->
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <div>
-            <label class="text-xs font-semibold text-muted-foreground block mb-1.5">入住日期</label>
-            <DateField v-model="form.move_in_date" type="date" />
-          </div>
-          <div>
-            <label class="text-xs font-semibold text-muted-foreground block mb-1.5">到期时间</label>
-            <DateField v-model="form.lease_end_date" type="date" />
-            <!-- 租期快捷 chip：半年 / 一年最常用，按入住日期一键算到期日（2026-10-20 粉丝需求） -->
-            <LeaseTermChips
-              class="mt-1.5"
-              :model-value="formLeaseTerm"
-              :base-date="form.move_in_date || ''"
-              base-label="入住日期"
-              @update:model-value="onTenantFormTerm"
-            />
-          </div>
+        <!-- 手机端两列换行排布，桌面端一行三列。
+             公司宿舍口径（billingEnabled=false）：上面「员工与床位」里的床位入住日 /
+             退宿日已经覆盖了入住与离开日期，这里不再重复放「入住日期 / 到期时间」；
+             保存时会自动同步到隐藏字段，老接口口径不变。 -->
+        <div class="grid gap-3" :class="billingEnabled ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'">
+          <template v-if="billingEnabled">
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">入住日期</label>
+              <DateField v-model="form.move_in_date" type="date" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-muted-foreground block mb-1.5">到期时间</label>
+              <DateField v-model="form.lease_end_date" type="date" />
+              <!-- 租期快捷 chip：半年 / 一年最常用，按入住日期一键算到期日（2026-10-20 粉丝需求） -->
+              <LeaseTermChips
+                class="mt-1.5"
+                :model-value="formLeaseTerm"
+                :base-date="form.move_in_date || ''"
+                base-label="入住日期"
+                @update:model-value="onTenantFormTerm"
+              />
+            </div>
+          </template>
           <div>
             <label class="text-xs font-semibold text-muted-foreground block mb-1.5">押金合计（元）</label>
             <input
@@ -834,57 +832,12 @@
              账期取入住日期所在月（没填按当月），同房同期已有账单会自动跳过不会重复收。
              账单是账单模块的写操作：没有账单权限的成员看不到这个勾选（服务端同样把关）。 -->
         <label v-if="billingEnabled && !editing && ledgerStore.canEdit('bills')" class="flex items-start gap-2.5 rounded-xl border border-border p-3 cursor-pointer">
-          <input v-model="createFirstBill" type="checkbox" class="mt-0.5 w-4 h-4 accent-indigo-500 shrink-0" />
+          <input v-model="createFirstBill" type="checkbox" class="mt-0.5 w-4 h-4 accent-brand-500 shrink-0" />
           <span class="min-w-0">
             <span class="text-sm font-medium text-foreground block">同时生成首期账单（房租＋押金）</span>
             <span class="text-[11px] text-muted-foreground mt-0.5 block">账期取入住日期所在月；押金每房只随首张账单收一次，已有账单的房间自动跳过不重复。</span>
           </span>
         </label>
-        <!-- 入住成员：登记租户时就一起录，与租户同一事务保存。
-             只登记身份、不参与计费（费用仍只按租户算）；「＋」加一行、行内可改可删，
-             保存时以这份列表为准（删掉的行保存后即从档案里移除）。 -->
-        <div class="rounded-xl border border-border p-3 space-y-2">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <span class="text-xs font-semibold text-muted-foreground">入住成员（选填）</span>
-              <p class="text-[11px] text-muted-foreground mt-0.5">
-                同住的家属或合住人在这里登记，<span class="text-foreground">费用仍只按租户算</span>。
-              </p>
-            </div>
-            <button type="button" class="btn-brand !py-1.5 !px-3 text-xs shrink-0" @click="addMemberRow">＋ 添加成员</button>
-          </div>
-
-          <p v-if="formMembers.length === 0" class="text-[11px] text-muted-foreground py-0.5">
-            只住租户本人时不填即可；有同住人时点右上角「＋ 添加成员」。
-          </p>
-
-          <div v-for="(m, i) in formMembers" :key="m.uid" class="rounded-lg bg-muted/60 p-2.5 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-medium text-muted-foreground">成员 {{ i + 1 }}</span>
-              <div class="flex items-center gap-2">
-                <button
-                  type="button"
-                  class="text-[11px] px-2 py-0.5 rounded-md border transition-colors"
-                  :class="m.active !== false
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-300'
-                    : 'bg-muted border-border text-muted-foreground'"
-                  @click="m.active = m.active === false"
-                >{{ m.active !== false ? '在住' : '已搬离' }}</button>
-                <button type="button" class="text-[11px] text-destructive" @click="removeMemberRow(i)">删除</button>
-              </div>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <input v-model="m.name" class="input-field !py-2" placeholder="姓名 *" />
-              <input v-model="m.relation" class="input-field !py-2" list="member-relations" placeholder="与租户关系" />
-              <input v-model="m.phone" class="input-field !py-2" inputmode="tel" placeholder="手机号（选填）" />
-              <input v-model="m.id_card" class="input-field !py-2 tabular-nums" placeholder="身份证号（选填）" />
-            </div>
-            <p v-if="idCardHint(m.id_card || '')" class="text-[11px] text-muted-foreground">{{ idCardHint(m.id_card || '') }}</p>
-          </div>
-          <datalist id="member-relations">
-            <option v-for="r in MEMBER_RELATIONS" :key="r" :value="r" />
-          </datalist>
-        </div>
         <div>
           <label class="text-xs font-semibold text-muted-foreground block mb-1.5">备注</label>
           <input v-model="form.notes" class="input-field" placeholder="选填" />
@@ -1116,10 +1069,6 @@
       </div>
     </Modal>
 
-    <!-- 批量导入弹窗 -->
-    <!-- 批量导入：上传 → 预览核对（可直接改数据、逐行选新增/更新）→ 确定后逐条导入，弹窗不关 -->
-    <!-- 租户资料粘贴识别：租客微信发资料 → 粘贴解析成草稿 → 核对后批量入库 -->
-    <TenantPasteModal v-model="showPaste" :communities="communityOptions" @imported="load(1)" />
 
     <!-- 关联登录账号：租客自己注册后，房东在这里把它绑到该租户档案上 -->
     <TenantAccountModal
@@ -1215,7 +1164,7 @@ import { formatDate, formatDateTime } from '../utils/datetime'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLedgerStore } from '../stores/ledger'
-import { ID_CARD_PATTERN, deriveFromIdCard, genderLabel, idCardHint } from '../utils/id-card'
+import { deriveFromIdCard, genderLabel } from '../utils/id-card'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import BatchResultModal from '../components/BatchResultModal.vue'
 import DateField from '../components/DateField.vue'
@@ -1242,7 +1191,6 @@ import TenantReceiptSettingsCard from '../components/TenantReceiptSettingsCard.v
 import TenantChangeReviewModal from '../components/TenantChangeReviewModal.vue'
 import TenantDepositPhotos from '../components/TenantDepositPhotos.vue'
 import TenantMembersModal from '../components/TenantMembersModal.vue'
-import TenantPasteModal from '../components/TenantPasteModal.vue'
 import LeaseTermChips from '../components/LeaseTermChips.vue'
 import ExportFieldsButton from '../components/ExportFieldsButton.vue'
 import ContractPrintModal from '../components/ContractPrintModal.vue'
@@ -1259,11 +1207,11 @@ import { useResizableColumns } from '../composables/useResizableColumns'
 import {
   batchDeleteTenants, createTenant, deleteAttachment, deleteContract, deleteTenant, downloadAttachment,
   downloadContract, exportTenants, fetchAttachmentBlob, fetchContractBlob, getAttachments,
-  getContracts, getFeeItems, getAllRooms, getAllTenants, getTenants, getTenantApplications, getTenantMembers, fetchApplicationPhoto,
+  getContracts, getFeeItems, getAllRooms, getAllTenants, getTenants, getTenantApplications, fetchApplicationPhoto,
   getFirstBillStatus,
   rejectTenantApplication, updateTenant, uploadAttachments, uploadContracts,
   type Contract, type FeeItem, type RoomView, type Tenant, type TenantApplication,
-  type TenantAttachment, type TenantMember, type TenantMemberPayload, type SortOrder,
+  type TenantAttachment, type SortOrder,
   type FirstBillStatus,
 } from '../api/rental'
 import {
@@ -1343,13 +1291,19 @@ const tenantColumns = [
   { key: 'created_at', label: '创建时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'updated_at', label: '更新时间', defaultWidth: 170, minWidth: 150, defaultVisible: false },
   { key: 'operation', label: '操作', defaultWidth: 260, minWidth: 180, hideable: false },
-].filter((c) => billingEnabled || !BILLING_COLUMN_KEYS.has(c.key))
+].filter((c) => {
+  if (billingEnabled) return true
+  // 公司宿舍口径：生效中只保留「床位入住日 / 退宿日」，不再重复展示
+  // 入住日期 / 租约到期日（保存时已同步成同一份值）。
+  if (c.key === 'move_in_date' || c.key === 'lease_end_date') return false
+  return !BILLING_COLUMN_KEYS.has(c.key)
+})
 const { widths, startResize, resizeKeydown, resetColumn, resetWidths, tableStyle, isVisible, toggleColumn, resetColumns, stickyAction, toggleStickyAction, tableRef } = useResizableColumns('tenants', tenantColumns, { defaultStickyAction: true, actionColumnKey: 'operation' })
 const visibleTenantColumns = computed(() => tenantColumns.filter((column) => isVisible(column.key)))
 const visibleTenantColumnKeys = computed(() => visibleTenantColumns.value.map((column) => column.key))
 const keyword = ref('')
 const active = ref('')
-// 宿舍维度筛选（2026-12-30）：按所属房间的分公司 / 区域 / 项目
+// 宿舍维度筛选（2026-12-30）：按所属房间的公司 / 区域 / 项目
 const filterBranch = ref('')
 const filterRegion = ref('')
 const filterProject = ref('')
@@ -1358,11 +1312,11 @@ const regionOptions = computed(() => [...new Set(allRooms.value.map((r) => r.reg
 const projectOptions = computed(() => [...new Set(allRooms.value.map((r) => r.project).filter(Boolean))].sort())
 const filterTag = ref('')
 
-// 手机端筛选摘要行与非默认条件数（徽标）：与宿舍房源一致（搜索 → 分公司 → 区域 → 项目 → 状态 → 标签）
+// 手机端筛选摘要行与非默认条件数（徽标）：与宿舍房源一致（搜索 → 公司 → 区域 → 项目 → 状态 → 标签）
 const tenantsFilterSummary = computed(() =>
   [
     keyword.value ? `“${keyword.value}”` : '未搜索',
-    filterBranch.value || '全部分公司',
+    filterBranch.value || '全部公司',
     filterRegion.value || '全部区域',
     filterProject.value || '全部项目',
     active.value === '1' ? '在租' : active.value === '0' ? '已退租' : '全部状态',
@@ -1435,7 +1389,7 @@ function sortMark(key: string) {
 // 2026-12-10 用户要求：导出列跟随列表勾选的显示列（含楼栋/单元/楼层），
 // 输出 xlsx 便于打印归档；操作列不导出。
 function exportList(fields?: string[]) {
-  // 导出走「全量租住信息」：表头与导入模板逐字一致，导出的文件可直接修改再导回。
+  // 导出走「全量租住信息」：按当前筛选条件导出。
   // 不再只导列表当前勾选的列（那样会丢掉身份证号、紧急联系人等字段）。
   exportTenants({
     keyword: keyword.value,
@@ -1456,7 +1410,6 @@ const billingDefaults = ref<BillingDefaults>({ ...defaultBilling })
 const showModal = ref(false)
 const editing = ref<Tenant | null>(null)
 const saving = ref(false)
-const showOccupiedRooms = ref(false)
 // 首期账单勾选（2026-11-18 粉丝需求「登记入住之后没有生成待缴费订单」）：
 // 只在新登记时出现；勾上后服务端把「租户 + 首期账单」放进同一事务，
 // 押金沿用该房首张账单口径。每次开弹窗都回落到默认勾上（房东的主诉求就是别漏单）。
@@ -1518,14 +1471,6 @@ watch(
   () => [form.value.move_in_date, form.value.lease_end_date],
   ([mi, le]) => { formLeaseTerm.value = inferLeaseTerm(mi as string, le as string) },
 )
-
-// ---------- 批量导入 ----------
-
-// 批量导入改由 /admin/import/* 独立页面承载（2026-12-14 用户反馈弹窗显示不全），
-// 返回列表时页面重挂载、自动刷新。
-// ---------- 粘贴识别（租客微信发资料 → 解析草稿 → 核对后入库） ----------
-
-const showPaste = ref(false)
 
 
 
@@ -1673,10 +1618,9 @@ function openCreate() {
   editing.value = null
   convertingId.value = 0
   depositFiles.value = []
-  createFirstBill.value = true
-  showOccupiedRooms.value = false
+  createFirstBill.value = billingEnabled && ledgerStore.canEdit('bills')
   form.value = {
-    name: '', phone: '', id_card: '', room_id: allRooms.value.find((room) => !isRoomOccupied(room))?.id,
+    name: '', phone: '', id_card: '', room_id: (allRooms.value.find((room) => !isRoomOccupied(room)) ?? allRooms.value[0])?.id,
     address: '', emergency_contact: '', emergency_phone: '',
     move_in_date: '', lease_end_date: '', deposit: 0,
     // 押金明细（issue #9）：填了就按明细合计，deposit 由 computed 同步
@@ -1699,50 +1643,9 @@ function openCreate() {
   formLeaseTerm.value = 0
   // 新租户默认全部收费项目参与
   excludedInput.value = []
-  formMembers.value = []
   formError.value = ''
   showModal.value = true
   void loadFormBeds(form.value.room_id)
-}
-
-// ---------- 表单里的「入住成员」 ----------
-// 与租户一起保存：带 id 的改、不带 id 的新增、删掉的行保存后即移除。
-// uid 只用于 v-for 的 key（新行还没有 id），提交前会剥掉。
-type MemberRow = TenantMemberPayload & { uid: number }
-const MEMBER_RELATIONS = ['配偶', '子女', '父母', '兄弟姐妹', '亲属', '同事', '朋友', '其他']
-const formMembers = ref<MemberRow[]>([])
-let memberUID = 0
-
-function addMemberRow() {
-  formMembers.value.push({
-    uid: ++memberUID,
-    name: '', relation: '', phone: '', id_card: '',
-    move_in_date: '', move_out_date: '', active: true, notes: '',
-  })
-}
-
-function removeMemberRow(index: number) {
-  formMembers.value.splice(index, 1)
-}
-
-// 加载已有成员（编辑态）：把库里的行映射成表单行，保留 id 以便原地更新
-async function loadFormMembers(tenantId: number) {
-  formMembers.value = []
-  try {
-    const res = await getTenantMembers({ tenant_id: tenantId })
-    if (res.data?.code !== 0) return
-    formMembers.value = (res.data.data ?? []).map((m: TenantMember) => ({
-      uid: ++memberUID,
-      id: m.id,
-      name: m.name, relation: m.relation, phone: m.phone, id_card: m.id_card,
-      move_in_date: m.move_in_date, move_out_date: m.move_out_date,
-      active: m.active, notes: m.notes,
-    }))
-  } catch {
-    // 拉不到就按「本次不动成员」处理（保存时 members 字段仍会带上空数组，
-    // 但下面 save 会带上已加载的部分；失败时提示用户重开弹窗）
-    formError.value = '入住成员加载失败，请关闭弹窗重试'
-  }
 }
 
 // 表单标签的 v-model 桥：form.tags 在 Partial<Tenant> 里可缺省，TagInput 需要确定的数组
@@ -1765,16 +1668,9 @@ function roomOptionLabel(room: RoomView): string {
   return `${roomLabelOf(room)}${isRoomOccupied(room) ? '（已租）' : ''}`
 }
 
-// 登记租户默认只看空闲房源；编辑/转入登记时保留当前已选房源，避免下拉空白。
-const tenantRoomOptions = computed(() => {
-  const rooms = showOccupiedRooms.value ? allRooms.value : allRooms.value.filter((room) => !isRoomOccupied(room))
-  const selectedId = Number(form.value.room_id || 0)
-  if (selectedId && !rooms.some((room) => room.id === selectedId)) {
-    const selected = allRooms.value.find((room) => room.id === selectedId)
-    if (selected) return [selected, ...rooms]
-  }
-  return rooms
-})
+// 所属房源默认列出全部房源（含已租房间，已租的会带「（已租）」标注），
+// 无需再手动勾选「显示已租房间」——公司宿舍常把新员工登记到已有住户的房间。
+const tenantRoomOptions = computed(() => allRooms.value)
 
 // ------- 入住申请审核（租客自助登记） -------
 
@@ -1959,13 +1855,17 @@ function leaseStatus(t: Tenant): { text: string; cls: string } | null {
 function openEdit(t: Tenant) {
   editing.value = t
   depositFiles.value = []
-  form.value = { ...t }
+  // 公司宿舍口径：床位入住日 / 退宿日 是唯一日期入口；老数据缺 check_in_date
+  // 时用 move_in_date 兜底回显，避免打开编辑看到空白。
+  form.value = {
+    ...t,
+    check_in_date: t.check_in_date || t.move_in_date || '',
+    check_out_date: t.check_out_date || '',
+  }
   formLeaseTerm.value = inferLeaseTerm(t.move_in_date, t.lease_end_date)
   excludedInput.value = [...(t.excluded_fees || [])]
-  formMembers.value = []
   formError.value = ''
   showModal.value = true
-  void loadFormMembers(t.id)
   void loadFormBeds(t.room_id)
 }
 
@@ -2013,19 +1913,6 @@ async function save() {
     formError.value = '请填写姓名并选择房源'
     return
   }
-  // 入住成员的行内校验：逐行报第几位，避免只丢一句「参数错误」
-  for (let i = 0; i < formMembers.value.length; i++) {
-    const m = formMembers.value[i]
-    if (!m.name?.trim()) {
-      formError.value = `入住成员第 ${i + 1} 位还没填姓名`
-      return
-    }
-    const idCard = (m.id_card || '').trim().toUpperCase()
-    if (idCard && !ID_CARD_PATTERN.test(idCard)) {
-      formError.value = `入住成员第 ${i + 1} 位的身份证号应为 18 位（末位可为 X）或 15 位`
-      return
-    }
-  }
   saving.value = true
   formError.value = ''
   try {
@@ -2034,8 +1921,12 @@ async function save() {
     const mode = form.value.water_mode
     // 未勾选的收费项目（排除项）落库；存量排除里已停用/已删除的项目一并清掉。
     const excluded = billableFeeItems.value.filter((f) => !feeChecked(f.key)).map((f) => f.key)
-    const payload: Partial<Tenant> & { application_id?: number; members?: TenantMemberPayload[]; create_first_bill?: boolean } = {
+    const payload: Partial<Tenant> & { application_id?: number; create_first_bill?: boolean } = {
       ...form.value,
+      // 公司宿舍口径：表单只保留「床位入住日 / 退宿日」，隐藏的入住日期 / 到期时间
+      // 同步写入，保持后端计费、导出等旧字段口径一致（老数据两者本就相同）。
+      move_in_date: billingEnabled ? form.value.move_in_date : (form.value.check_in_date || ''),
+      lease_end_date: billingEnabled ? form.value.lease_end_date : (form.value.check_out_date || ''),
       water_price: mode === 'meter' ? Number(form.value.water_price) || 0 : 0,
       water_monthly_fee: mode === 'monthly' ? Number(form.value.water_monthly_fee) || 0 : 0,
       pay_day: Number(form.value.pay_day ?? -1),
@@ -2047,18 +1938,13 @@ async function save() {
       excluded_fees: excluded,
       // 租客自助登记转入：带上申请 id，服务端标记已入库并把身份证照片转进附件
       application_id: editing.value ? undefined : convertingId.value || undefined,
-      // 首期账单：仅新建时随勾选传入（编辑态出现该字段服务端也忽略）
-      create_first_bill: !editing.value && createFirstBill.value,
-      // 入住成员与租户一起保存：uid 只是界面 key，提交给服务端前剥掉；
-      // 各行的搬离日期填了就按已搬离存，免得出现「已搬离却还在住」的矛盾记录。
-      members: formMembers.value.map(({ uid: _uid, ...row }) => ({
-        ...row,
-        name: (row.name || '').trim(),
-        relation: (row.relation || '').trim(),
-        phone: (row.phone || '').trim(),
-        id_card: (row.id_card || '').trim().toUpperCase(),
-        active: row.move_out_date ? false : row.active !== false,
-      })),
+      // 首期账单：仅新建时随勾选传入（编辑态出现该字段服务端也忽略）。
+      // 公司宿舍场景账单模块已关闭（billingEnabled=false），勾选框不显示但
+      // createFirstBill 默认仍是 true；必须同时要求模块启用与账单操作权限，
+      // 否则没有账单权限的成员登记租户会被服务端 403 拒绝。
+      create_first_bill: !editing.value && billingEnabled && ledgerStore.canEdit('bills') && createFirstBill.value,
+      // 不传 members 字段：登记/编辑住户不再内联维护入住成员（原表单区块已去掉），
+      // 省略该字段 = 服务端不动已有成员记录，避免误清空。
     }
     const res = editing.value
       ? await updateTenant(editing.value.id, payload)
@@ -2137,8 +2023,9 @@ async function save() {
     } else {
       formError.value = res.data?.message || '保存失败'
     }
-  } catch {
-    formError.value = '保存失败，请重试'
+  } catch (err: any) {
+    // 优先显示服务端给出的原因（如权限不足、字段校验），没有再用兜底文案。
+    formError.value = err?.response?.data?.message || '保存失败，请重试'
   } finally {
     saving.value = false
   }

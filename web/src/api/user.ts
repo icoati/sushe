@@ -78,3 +78,42 @@ export function setUserSuper(id: number, superAdmin: boolean) {
 export function setUserAdminPerms(id: number, perms: string[]) {
   return request.put(`/api/admins/${id}/perms`, { perms })
 }
+
+// ---------- 用户批量导入（2026-12-31） ----------
+
+export interface UserImportRowError {
+  row: number
+  name: string
+  reason: string
+}
+
+export interface UserImportSummary {
+  created: number
+  failed: number
+  errors: UserImportRowError[]
+}
+
+/** 下载用户导入模板（xlsx：用户名 / 密码 / 显示名 / 手机号）。 */
+export async function downloadUserImportTemplate() {
+  const res = await request.get('/api/users/import/template', { responseType: 'blob' })
+  const blob = res.data as Blob
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = '用户导入模板.xlsx'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+/** 批量导入用户：新账号直接可用（跳过注册审核）并自动加入默认台账。 */
+export function importUsers(file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post<{ code: number; message?: string; data: UserImportSummary }>(
+    '/api/users/import',
+    form,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  )
+}

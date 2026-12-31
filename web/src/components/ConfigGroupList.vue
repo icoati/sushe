@@ -116,6 +116,7 @@
 import { computed, reactive, watch } from 'vue'
 import type { ConfigMeta } from '../api/config'
 import { cycleMonths, payCycleOptions } from '../utils/cycle'
+import { REFERRAL_ENABLED, RENTAL_CONFIG_GROUP_ENABLED, BILLING_CONFIG_GROUPS_ENABLED } from '../utils/features'
 
 interface RowState {
   editValue: string
@@ -302,6 +303,12 @@ const groups = computed(() => {
   const map = new Map<string, ConfigMeta[]>()
   for (const item of props.items) {
     const g = item.group || 'general'
+    // 介绍费功能关闭时，系统配置里的「介绍费」分组也一并隐藏。
+    if (!REFERRAL_ENABLED && g === 'referral') continue
+    // 公司宿舍场景：租客登记与单据分组（AI 识别/登记链接/单据抬头/结转次月）已停用，整组隐藏。
+    if (!RENTAL_CONFIG_GROUP_ENABLED && g === 'rental') continue
+    // 计费默认（水电燃气/缴费周期/抹零）与自动出账单属于抄表出账口径，公司宿舍不抄表不出账，整组隐藏。
+    if (!BILLING_CONFIG_GROUPS_ENABLED && (g === 'billing' || g === 'autobill')) continue
     if (!map.has(g)) map.set(g, [])
     map.get(g)!.push(item)
   }
