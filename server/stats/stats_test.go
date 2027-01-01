@@ -1,13 +1,11 @@
 package stats
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -75,173 +73,43 @@ func TestPersistentDeviceIDReused(t *testing.T) {
 	}
 }
 
-func TestDonateSupport(t *testing.T) {
+// 东光宿舍版：统计与赞赏上报已彻底关闭。端点必须恒返回 403，
+// 且绝不向外部端点发出任何请求——历史配置 stats_enabled 取什么值都不例外。
+func TestDonateSupportDisabled(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	newRouter := func(t *testing.T, db *gorm.DB) *gin.Engine {
-		r := gin.New()
-		RegisterRoutes(r.Group("/api"), db)
-		return r
+	for _, legacy := range []string{"", "true", "false"} {
+		name := "no legacy config"
+		if legacy != "" {
+			name = "legacy stats_enabled=" + legacy
+		}
+		t.Run(name, func(t *testing.T) {
+			db := setupDB(t)
+			if legacy != "" {
+				if err := sysconfig.UpdateConfig(db, "stats_enabled", legacy, 0); err != nil {
+					t.Fatalf("seed legacy config: %v", err)
+				}
+			}
+			var calls atomic.Int32
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer fake.Close()
+			t.Setenv("STATS_ENDPOINT", fake.URL)
+
+			Init("testapp", "v1.0.0", "fnos", t.TempDir())
+			r := gin.New()
+			RegisterRoutes(r.Group("/api"), db)
+
+			resp := httptest.NewRecorder()
+			r.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/donate/support", nil))
+			if resp.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403, body = %s", resp.Code, resp.Body.String())
+			}
+			if calls.Load() != 0 {
+				t.Fatalf("upstream calls = %d, want 0（关闭后不得外发）", calls.Load())
+			}
+		})
 	}
-
-	t.Run("success", func(t *testing.T) {
-		db := setupDB(t)
-		var received map[string]any
-		var calls atomic.Int32
-		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			calls.Add(1)
-			_ = json.NewDecoder(r.Body).Decode(&received)
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"ok":true}`))
-		}))
-		defer fake.Close()
-		t.Setenv("STATS_ENDPOINT", fake.URL)
-
-		Init("testapp", "v1.0.0", "fnos", t.TempDir())
-		r := newRouter(t, db)
-
-		resp := httptest.NewRecorder()
-		r.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/donate/support", nil))
-		if resp.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", resp.Code, resp.Body.String())
-		}
-		if calls.Load() != 1 {
-			t.Fatalf("upstream calls = %d, want 1", calls.Load())
-		}
-		if received["event"] != donateEvent {
-			t.Fatalf("event = %v, want %q", received["event"], donateEvent)
-		}
-		if received["app_name"] != "testapp" {
-			t.Fatalf("app_name = %v", received["app_name"])
-		}
-		// 未附带金额时不上报 amount 字段（omitempty）
-		if _, ok := received["amount"]; ok {
-			t.Fatalf("amount should be omitted when not provided, got %v", received["amount"])
-		}
-		// 隐私红线：不允许出现主机名字段
-		if _, ok := received["hostname"]; ok {
-			t.Fatal("hostname must never be reported")
-		}
-	})
-
-	t.Run("amount forwarded", func(t *testing.T) {
-		db := setupDB(t)
-		var received map[string]any
-		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewDecoder(r.Body).Decode(&received)
-			w.WriteHeader(http.StatusOK)
-		}))
-		defer fake.Close()
-		t.Setenv("STATS_ENDPOINT", fake.URL)
-
-		Init("testapp", "v1.0.0", "", t.TempDir())
-		r := newRouter(t, db)
-
-		body := strings.NewReader(`{"amount": 6.6}`)
-		req := httptest.NewRequest(http.MethodPost, "/api/donate/support", body)
-		req.Header.Set("Content-Type", "application/json")
-		resp := httptest.NewRecorder()
-		r.ServeHTTP(resp, req)
-		if resp.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", resp.Code, resp.Body.String())
-		}
-		if received["amount"] != 6.6 {
-			t.Fatalf("amount = %v, want 6.6", received["amount"])
-		}
-	})
-
-	t.Run("negative amount clamped to 0", func(t *testing.T) {
-		db := setupDB(t)
-		var received map[string]any
-		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewDecoder(r.Body).Decode(&received)
-			w.WriteHeader(http.StatusOK)
-		}))
-		defer fake.Close()
-		t.Setenv("STATS_ENDPOINT", fake.URL)
-
-		Init("testapp", "v1.0.0", "", t.TempDir())
-		r := newRouter(t, db)
-
-		body := strings.NewReader(`{"amount": -5}`)
-		req := httptest.NewRequest(http.MethodPost, "/api/donate/support", body)
-		req.Header.Set("Content-Type", "application/json")
-		resp := httptest.NewRecorder()
-		r.ServeHTTP(resp, req)
-		if resp.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", resp.Code, resp.Body.String())
-		}
-		// 负数金额被钳制为 0，0 值因 omitempty 不上报
-		if _, ok := received["amount"]; ok {
-			t.Fatalf("clamped amount should be omitted, got %v", received["amount"])
-		}
-	})
-
-	t.Run("oversized amount capped", func(t *testing.T) {
-		db := setupDB(t)
-		var received map[string]any
-		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewDecoder(r.Body).Decode(&received)
-			w.WriteHeader(http.StatusOK)
-		}))
-		defer fake.Close()
-		t.Setenv("STATS_ENDPOINT", fake.URL)
-
-		Init("testapp", "v1.0.0", "", t.TempDir())
-		r := newRouter(t, db)
-
-		body := strings.NewReader(`{"amount": 99999}`)
-		req := httptest.NewRequest(http.MethodPost, "/api/donate/support", body)
-		req.Header.Set("Content-Type", "application/json")
-		resp := httptest.NewRecorder()
-		r.ServeHTTP(resp, req)
-		if resp.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", resp.Code, resp.Body.String())
-		}
-		if received["amount"] != maxDonateAmount {
-			t.Fatalf("amount = %v, want cap %v", received["amount"], maxDonateAmount)
-		}
-	})
-
-	t.Run("upstream 5xx fails", func(t *testing.T) {
-		db := setupDB(t)
-		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusInternalServerError)
-		}))
-		defer fake.Close()
-		t.Setenv("STATS_ENDPOINT", fake.URL)
-
-		Init("testapp", "v1.0.0", "", t.TempDir())
-		r := newRouter(t, db)
-
-		resp := httptest.NewRecorder()
-		r.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/donate/support", nil))
-		if resp.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500 on upstream failure", resp.Code)
-		}
-	})
-
-	// 2026-10-11 用户定调：统计默认开启、应用内不可关闭，系统配置里已不再注册
-	// stats_enabled。这条测试把新口径钉死——历史库里即使还留着 stats_enabled=false
-	// 的旧记录，也必须照常上报（配置不再被读取，不再是退出开关）。
-	t.Run("legacy stats_enabled=false no longer disables", func(t *testing.T) {
-		db := setupDB(t)
-		if err := sysconfig.UpdateConfig(db, "stats_enabled", "false", 0); err != nil {
-			t.Fatalf("seed legacy config: %v", err)
-		}
-		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		}))
-		defer fake.Close()
-		t.Setenv("STATS_ENDPOINT", fake.URL)
-
-		Init("testapp", "v1.0.0", "", t.TempDir())
-		r := newRouter(t, db)
-
-		resp := httptest.NewRecorder()
-		r.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/donate/support", nil))
-		if resp.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200（旧配置不应再能关闭统计）", resp.Code)
-		}
-	})
 }
